@@ -2,7 +2,7 @@ import UIKit
 
 // ─── Timber ──────────────────────────────────────────────────────────────────
 
-/// The timber the library's panel is made of, grown and shaded once for day and for night.
+/// The timber the library's panel is made of, grown and shaded once.
 enum Timber: String {
   case stile, fascia, cornice
 
@@ -22,13 +22,12 @@ enum Timber: String {
     }
   }
 
-  @MainActor func fetch(night: Bool, then: @escaping (UIImage) -> Void) {
-    let piece = self
-    Larder.shared.fetch("timber-\(rawValue)-\(night ? "night" : "day")", scale: scale, make: { piece.make(night: night) }, then: then)
+  @MainActor func fetch(then: @escaping (UIImage) -> Void) {
+    Larder.shared.fetch("timber-\(rawValue)", scale: scale, make: { self.make() }, then: then)
   }
 
-  private nonisolated func make(night: Bool) -> CGImage? {
-    let stain = night ? Stain.walnut : Stain.oak
+  private nonisolated func make() -> CGImage? {
+    let stain = Stain.walnut
     let k = Float(scale)
     let w = Int(points.width * scale)
     let h = Int(points.height * scale)
@@ -102,26 +101,21 @@ final class TimberPanel: UIView {
     isUserInteractionEnabled = false
     layer.addSublayer(cornice)
     for s in stiles { layer.addSublayer(s) }
-    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: TimberPanel, _) in self.loadTimber() }
     loadTimber()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  private var night: Bool { traitCollection.userInterfaceStyle == .dark }
-
   /// The upright sides' width.
   private var stileWidth: CGFloat { bounds.width < 700 ? 16 : 26 }
 
   private func loadTimber() {
-    let n = night
-    backgroundColor = (n ? Stain.walnut : Stain.oak).dimmed(0.45).average
+    backgroundColor = Stain.walnut.dimmed(0.45).average
     for piece in [Timber.fascia, .cornice, .stile] {
-      piece.fetch(night: n) { [weak self] image in
-        guard let self, self.night == n else { return }
-        self.images[piece] = image
-        self.applyTimber()
+      piece.fetch { [weak self] image in
+        self?.images[piece] = image
+        self?.applyTimber()
       }
     }
   }
@@ -175,18 +169,16 @@ final class TimberPanel: UIView {
 
 // ─── Lamplight ───────────────────────────────────────────────────────────────
 
-/// The light in the room, multiplied over the whole library: daylight falling
-/// off a little at the corners, or at night a lamp above the middle of the case,
-/// warm where it lands and leaving the rest in the dark.
+/// The light in the room, multiplied over the whole library: a lamp above the
+/// middle of the case, warm where it lands and leaving the rest in the dark.
 final class Lamplight: UIImageView {
-  private var drawn: (CGSize, UIUserInterfaceStyle)?
+  private var drawn: CGSize?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     layer.compositingFilter = "multiplyBlendMode"
     contentMode = .scaleToFill
-    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Lamplight, _) in self.setNeedsLayout() }
   }
 
   @available(*, unavailable)
@@ -194,11 +186,9 @@ final class Lamplight: UIImageView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let style = traitCollection.userInterfaceStyle
-    guard bounds.width > 0, drawn?.0 != bounds.size || drawn?.1 != style else { return }
-    drawn = (bounds.size, style)
-    let night = style == .dark
     let size = bounds.size
+    guard size.width > 0, drawn != size else { return }
+    drawn = size
     let f = UIGraphicsImageRendererFormat()
     f.scale = 0.5
     image = UIGraphicsImageRenderer(size: size, format: f).image { r in
@@ -206,12 +196,9 @@ final class Lamplight: UIImageView {
       let space = CGColorSpace.sRGBSpace
       UIColor.white.setFill()
       ctx.fill(CGRect(origin: .zero, size: size))
-      let colors: [UIColor] =
-        night
-        ? [UIColor(hex: 0xfff3dc), UIColor(hex: 0xe6c79a), UIColor(hex: 0x8d6d4e), UIColor(hex: 0x38291f)]
-        : [UIColor(hex: 0xffffff), UIColor(hex: 0xfdf8ee), UIColor(hex: 0xe5d8c4), UIColor(hex: 0xb7a48d)]
+      let colors = [UIColor(hex: 0xfff3dc), UIColor(hex: 0xe6c79a), UIColor(hex: 0x8d6d4e), UIColor(hex: 0x38291f)]
       let g = CGGradient(colorsSpace: space, colors: colors.map(\.cgColor) as CFArray, locations: [0, 0.34, 0.74, 1])!
-      let reach = hypot(size.width, size.height) * (night ? 0.62 : 0.6)
+      let reach = hypot(size.width, size.height) * 0.62
       ctx.translateBy(x: size.width / 2, y: size.height * 0.42)
       ctx.scaleBy(x: size.width / size.height * 1.16, y: 1)
       ctx.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: reach, options: [.drawsAfterEndLocation])

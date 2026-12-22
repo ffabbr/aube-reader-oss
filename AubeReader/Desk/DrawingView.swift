@@ -135,21 +135,21 @@ private final class Canvas: NSObject, WKNavigationDelegate {
       waiting = (svg, small)
       return
     }
-    // Encoded as JSON, the SVG arrives as a string literal, whatever's in it.
-    guard
-      let data = try? JSONSerialization.data(withJSONObject: [svg]),
-      let list = String(data: data, encoding: .utf8)
-    else { return }
-    web.evaluateJavaScript("draw(\(list)[0],\(small));0")
+    web.evaluateJavaScript("draw(\(Self.literal(svg)),\(small));0")
+  }
+
+  /// `text` as a JavaScript string, whatever's in it: JSON is one.
+  private static func literal(_ text: String) -> String {
+    (try? JSONEncoder().encode(text)).map { String(decoding: $0, as: UTF8.self) } ?? "''"
   }
 
   /// `svg` at rest as a picture `width` points wide, on nothing. The web view
   /// has to be in a window for this.
   func picture(of svg: String, dark: Bool, width: CGFloat) async -> UIImage? {
     for _ in 0..<100 where !ready { try? await Task.sleep(for: .milliseconds(50)) }
-    guard ready, let data = try? JSONSerialization.data(withJSONObject: [svg]), let list = String(data: data, encoding: .utf8) else { return nil }
+    guard ready else { return nil }
     web.overrideUserInterfaceStyle = dark ? .dark : .light
-    guard (try? await web.evaluateJavaScript("still(\(list)[0]);0")) != nil else { return nil }
+    guard (try? await web.evaluateJavaScript("still(\(Self.literal(svg)));0")) != nil else { return nil }
     let config = WKSnapshotConfiguration()
     config.rect = web.bounds
     config.snapshotWidth = NSNumber(value: Double(width))

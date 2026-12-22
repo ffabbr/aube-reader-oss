@@ -4,7 +4,7 @@ import Vision
 
 /// Reads a page that has no usable text from a picture of it, on the device.
 enum PageOCR {
-  static func read(_ raw: inout RawPage, picture: CGImage, plain: Int) {
+  private static func read(_ raw: inout RawPage, picture: CGImage, plain: Int) {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
@@ -46,11 +46,9 @@ enum PageOCR {
     raw.ocr = true
     raw.garbled = false
   }
-}
 
-extension PageOCR {
   /// How wide, in pixels, a page is drawn to be read by eye.
-  static let pixels = 2200
+  private static let pixels = 2200
 
   /// Reads `page` by eye, as `read` does, into `raw`, and finds the pictures
   /// on it; first throwing away the text it has, if `discardingText`. Text read

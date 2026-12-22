@@ -3,7 +3,6 @@ import Foundation
 /// A drawing in the library (`graphics/`, bundled as `svg/` and `index.json`).
 struct Drawing: Decodable {
   let id: String
-  let discipline: String
   let title: String
   let description: String
   let tags: [String]

@@ -72,8 +72,8 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
   private var editions: [String: Edition] = [:]
   /// When a live document's rewriter was last told what's being read.
   private var wished = 0.0
-  /// The library of documents (not `library`, the paragraphs' text), in a
-  /// navigation controller of its own, over the reader while it shows.
+  /// The library of documents, in a navigation controller of its own, over the
+  /// reader while it shows.
   let homeController = LibraryViewController()
   private lazy var homeNavigation = homeController.inNavigation()
   private var home: UIView { homeNavigation.view }
@@ -138,24 +138,24 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
 
   /// The texts of `d`, typeset, made the first time they're wanted.
   private func edition(for d: Document) -> Edition {
-    if let l = editions[d.id] { return l }
-    let l = Self.edition(for: d)
-    editions[d.id] = l
-    listen(l)
-    return l
+    if let e = editions[d.id] { return e }
+    let e = Self.edition(for: d)
+    editions[d.id] = e
+    listen(to: e)
+    return e
   }
 
   /// Lets a live text's versions reach the reader as they're written: the
   /// frame loop wakes for a version on show, and trouble is said on the page.
-  private func listen(_ l: Edition) {
-    guard let live = l.texts as? LiveText else { return }
-    live.onChange = { [weak self, weak l] key in
-      guard let self, let l, l === self.edition else { return }
+  private func listen(to e: Edition) {
+    guard let live = e.texts as? LiveText else { return }
+    live.onChange = { [weak self, weak e] key in
+      guard let self, let e, e === self.edition else { return }
       if let key, !self.reader.shows(key.p, key.c, key.z) { return }
       self.kick()
     }
-    live.rewriter.onTrouble = { [weak self, weak l] why in
-      guard let self, let l, l === self.edition, !self.atHome else { return }
+    live.rewriter.onTrouble = { [weak self, weak e] why in
+      guard let self, let e, e === self.edition, !self.atHome else { return }
       self.reader.say("Couldn’t write: \(why)", for: 3)
     }
   }
@@ -174,7 +174,7 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
   override func viewDidLoad() {
     super.viewDidLoad()
     Zoom.warmUp()
-    listen(edition)
+    listen(to: edition)
     view.backgroundColor = Palette.page
     curtain.backgroundColor = Palette.page
     curtain.isUserInteractionEnabled = false
@@ -188,11 +188,7 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
     imports.onChange = { [weak self] in
       // `resume` below reports to here before the reader is laid. The library is yet to be shown, and will show it then.
       guard let self, self.reader != nil else { return }
-      // The document being read has been deleted: the first one takes its place, under the library.
-      if self.document.imported, !Document.all.contains(where: { $0.id == self.document.id }) {
-        self.editions[self.document.id] = nil
-        self.lay(.attention)
-      }
+      self.dropDeleted()
       self.homeStale = true
       if self.atHome { self.reloadHome() }
     }
@@ -405,6 +401,17 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
     live.rewriter.want(reader.wishes(focus: focus))
   }
 
+  /// Lets go of documents that have been deleted, before anything more of them
+  /// is written to disk. If one was being read, the first document takes its place, under the library.
+  private func dropDeleted() {
+    let left = Set(Document.all.map(\.id))
+    for id in editions.keys where !left.contains(id) { editions[id] = nil }
+    guard !left.contains(document.id) else { return }
+    saving?.cancel()
+    saving = nil
+    lay(.attention)
+  }
+
   /// Stores how the document is being read once that changes.
   private func remember() {
     let state = ReadingState(
@@ -415,7 +422,10 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
     saved = json
     saving?.cancel()
     let id = document.id
-    let work = DispatchWorkItem { Store.saveReading(id, state) }
+    let work = DispatchWorkItem { [weak self] in
+      Store.saveReading(id, state)
+      self?.saving = nil
+    }
     saving = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
   }
@@ -423,10 +433,11 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
   /// Writes anything not yet kept, before returning: the app may be about to be suspended.
   func saveNow() {
     // Run now, and not again when it comes due.
-    saving?.perform()
-    saving?.cancel()
-    saving = nil
-    for l in editions.values { (l.texts as? LiveText)?.saveNow() }
+    let due = saving
+    due?.perform()
+    due?.cancel()
+    for e in editions.values { (e.texts as? LiveText)?.saveNow() }
+    Disk.finish()
   }
 
   // ─── Gestures ────────────────────────────────────────────────────────────
@@ -839,15 +850,14 @@ final class DeskViewController: UIViewController, UIGestureRecognizerDelegate {
 
   private func refresh(_ id: String) {
     stale.remove(id)
+    // What's waiting to be kept goes first, or it would undo what's changed below.
+    saveNow()
     editions[id] = nil
-    if id == document.id, let d = Document.all.first(where: { $0.id == id }), d.openable {
-      // Paragraphs may have merged or split, so their levels no longer line up.
-      let count = Imports.shared.book(id)?.text.count ?? 0
-      if let state = Store.loadReading(id), (state.c?.count ?? count) != count {
-        Store.saveReading(id, ReadingState(style: state.style))
-      }
-      lay(d, again: true)
+    // Paragraphs may have merged or split, so their levels no longer line up.
+    if let state = Store.loadReading(id), let levels = state.c, let count = Imports.shared.book(id)?.text.count, levels.count != count {
+      Store.saveReading(id, ReadingState(style: state.style))
     }
+    if id == document.id, document.openable { lay(document, again: true) }
     homeStale = true
     if atHome { reloadHome() }
   }

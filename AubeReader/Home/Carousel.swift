@@ -104,7 +104,7 @@ final class Carousel {
   func refreshed() {
     let c = collection
     c.layoutIfNeeded()
-    let count = c.numberOfSections > 0 ? c.numberOfItems(inSection: 0) : 0
+    let count = c.bookCount
     // The first time up, on the book read last.
     if !placed, count > 0 {
       placed = true
@@ -127,7 +127,7 @@ final class Carousel {
     let c = collection
     let step = max(1, layout.metrics.step)
     let at = c.contentOffset.x / step
-    let count = c.numberOfSections > 0 ? c.numberOfItems(inSection: 0) : 0
+    let count = c.bookCount
     guard count > 0 else {
       caption.alpha = 0
       return
@@ -213,7 +213,7 @@ final class Carousel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.warmNext() }
         return
       }
-      let count = c.numberOfSections > 0 ? c.numberOfItems(inSection: 0) : 0
+      let count = c.bookCount
       let order = (0..<count).sorted { abs($0 - self.centred) < abs($1 - self.centred) }
       for i in order {
         guard let d = self.host.document(at: IndexPath(item: i, section: 0)), d.openable else { continue }
@@ -226,6 +226,11 @@ final class Carousel {
       self.warming = false
     }
   }
+}
+
+extension UICollectionView {
+  /// How many books it shows, all in one section, or none before there are any.
+  fileprivate var bookCount: Int { numberOfSections > 0 ? numberOfItems(inSection: 0) : 0 }
 }
 
 // ─── The layout ──────────────────────────────────────────────────────────────
@@ -243,7 +248,7 @@ struct CarouselMetrics {
 
   init(size: CGSize) {
     let room = max(200, size.height)
-    // Room for the caption, less of it where height is short (a phone on its side) and the caption has the width to itself.
+    // Room for the caption, less of it where height is short and the caption has the width to itself.
     let caption = min(130, max(60, room - 300))
     unit = min(420, (size.width * 0.46).rounded(), ((room - caption) * 0.82 / BookView.tallest).rounded())
     step = (unit * 0.62).rounded()
@@ -304,7 +309,7 @@ final class CarouselLayout: UICollectionViewLayout {
       metrics = CarouselMetrics(size: now)
       sizes = []
     }
-    let count = c.numberOfSections > 0 ? c.numberOfItems(inSection: 0) : 0
+    let count = c.bookCount
     if sizes.count != count {
       sizes = (0..<count).map { size?(IndexPath(item: $0, section: 0), metrics.unit) ?? CGSize(width: metrics.unit, height: metrics.unit * BookSpec.aspect) }
     }

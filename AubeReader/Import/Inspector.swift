@@ -20,7 +20,8 @@ final class Inspector {
   /// most about how it's set; the corrections can reach pages that aren't looked at.
   private static let pageBudget = 24
   private static let rounds = 3
-  private nonisolated static let lanes = 3
+  /// How many requests are made at once.
+  private static let lanes = 3
 
   init(_ doc: ImportedDoc, file: URL, say: @escaping (String, Double) -> Void, onImproved: @escaping (ImportedDoc) -> Void) {
     self.doc = doc
@@ -40,13 +41,13 @@ final class Inspector {
       try await readMath()
 
       var pages = choosePages()
-      let total = pages.count
       var unresolved: [Int: [String]] = [:]
       var seen = Set<Int>()
       for round in 1...Self.rounds where !pages.isEmpty {
         doc.report.rounds = round
-        let found = try await look(at: pages, round: round, of: total)
-        seen.formUnion(pages)
+        let found = try await look(at: pages, round: round)
+        seen.formUnion(found.keys)
+        guard !seen.isEmpty else { return finish(.skipped, why: "The model couldn’t look over any of its pages.") }
         // Corrections go in one page at a time, against the document as it then stands.
         var next = Set<Int>()
         unresolved = unresolved.filter { !pages.contains($0.key) }
@@ -119,6 +120,34 @@ final class Inspector {
       k += step
     }
     return chosen.sorted()
+  }
+
+  /// Does `work` on each of `items`, a few at a time, and hands over what comes
+  /// of each as it's done. One that fails comes to nil, so that it doesn't sink
+  /// the rest, unless what failed is something they'd all hit.
+  private func inLanes<Item, Output>(
+    _ items: [Item], _ work: @escaping @MainActor (Item) async throws -> Output, done: (Item, Output?) -> Void
+  ) async throws {
+    try await withThrowingTaskGroup(of: (Int, Output?).self) { group in
+      var waiting = items.indices.makeIterator()
+      func start() {
+        guard let i = waiting.next() else { return }
+        group.addTask { @MainActor in
+          do {
+            return (i, try await work(items[i]))
+          } catch where Task.isCancelled || error is ChatGPT.Problem || (error as? OpenAI.Failure)?.deniesAccess == true {
+            throw error
+          } catch {
+            return (i, nil)
+          }
+        }
+      }
+      for _ in 0..<Self.lanes { start() }
+      while let (i, output) = try await group.next() {
+        done(items[i], output)
+        start()
+      }
+    }
   }
 
   // ─── What it is ──────────────────────────────────────────────────────────
@@ -202,41 +231,22 @@ final class Inspector {
     let byPage = Array(Dictionary(grouping: targets) { $0.pieces[0].page }.sorted { $0.key < $1.key }.prefix(Self.mathPages))
     var written = 0
     var refused = 0
-    var done = 0
-    var next = byPage.makeIterator()
-    try await withThrowingTaskGroup(of: Formulas?.self) { group in
-      var running = 0
-      func start() {
-        while running < Self.lanes, let (page, blocks) = next.next() {
-          running += 1
-          group.addTask { @MainActor in
-            do {
-              return try await self.formulas(on: page, blocks)
-            } catch is CancellationError {
-              throw CancellationError()
-            } catch {
-              return nil
-            }
-          }
+    var read = 0
+    try await inLanes(byPage) { page, blocks in
+      try await self.formulas(on: page, blocks)
+    } done: { _, found in
+      read += 1
+      say("Reading the math", 0.02 + 0.03 * Double(read) / Double(byPage.count))
+      for p in found?.paragraphs ?? [] {
+        guard let i = doc.blocks.firstIndex(where: { $0.id == p.block }), doc.blocks[i].mathy else { continue }
+        let text = NoteToken.restore(p.text.trimmingCharacters(in: .whitespacesAndNewlines), from: doc.blocks[i].text)
+        if DocEditor.faithful(text, to: NoteToken.strip(doc.blocks[i].text)) {
+          doc.blocks[i].text = text
+          doc.blocks[i].math = text.contains("$")
+          written += 1
+        } else {
+          refused += 1
         }
-      }
-      start()
-      while let found = try await group.next() {
-        running -= 1
-        done += 1
-        say("Reading the math", 0.02 + 0.03 * Double(done) / Double(max(byPage.count, 1)))
-        for p in found?.paragraphs ?? [] {
-          guard let i = doc.blocks.firstIndex(where: { $0.id == p.block }), doc.blocks[i].mathy else { continue }
-          let text = NoteToken.restore(p.text.trimmingCharacters(in: .whitespacesAndNewlines), from: doc.blocks[i].text)
-          if DocEditor.faithful(text, to: NoteToken.strip(doc.blocks[i].text)) {
-            doc.blocks[i].text = text
-            doc.blocks[i].math = text.contains("$")
-            written += 1
-          } else {
-            refused += 1
-          }
-        }
-        start()
       }
     }
     if written > 0 { doc.report.notes.append(ImportNote(page: nil, said: "Formulas in \(written) paragraphs were read from the page and set as TeX.", fixed: true)) }
@@ -332,40 +342,18 @@ final class Inspector {
     var fixes: [Fix]
   }
 
-  private func look(at pages: [Int], round: Int, of total: Int) async throws -> [Int: Verdict] {
+  /// What the model finds on each of `pages`, by page, for those it could look at.
+  private func look(at pages: [Int], round: Int) async throws -> [Int: Verdict] {
     var found: [Int: Verdict] = [:]
     let book = ImportedBook(doc, file: file)
-    var next = pages.makeIterator()
-    var done = 0
-    try await withThrowingTaskGroup(of: (Int, Verdict?).self) { group in
-      var running = 0
-      func start() {
-        while running < Self.lanes, let page = next.next() {
-          running += 1
-          group.addTask { @MainActor in
-            do {
-              return (page, try await self.inspect(page, book: book, round: round))
-            } catch is CancellationError {
-              throw CancellationError()
-            } catch let e as OpenAI.Failure {
-              // One page failing shouldn't sink the rest, unless the key itself is bad, which they'd all hit.
-              if e.errorDescription?.lowercased().contains("api key") == true { throw e }
-              return (page, nil)
-            } catch {
-              return (page, nil)
-            }
-          }
-        }
-      }
-      start()
-      while let (page, verdict) = try await group.next() {
-        running -= 1
-        done += 1
-        if let verdict { found[page] = verdict }
-        let share = 0.05 + 0.9 * Double(done) / Double(max(pages.count, 1))
-        say(round == 1 ? "Checking page \(page + 1) of \(doc.pages.count)" : "Checking what changed", share)
-        start()
-      }
+    var looked = 0
+    try await inLanes(pages) { page in
+      try await self.inspect(page, book: book, round: round)
+    } done: { page, verdict in
+      looked += 1
+      found[page] = verdict
+      let share = 0.05 + 0.9 * Double(looked) / Double(pages.count)
+      say(round == 1 ? "Checking page \(page + 1) of \(doc.pages.count)" : "Checking what changed", share)
     }
     return found
   }

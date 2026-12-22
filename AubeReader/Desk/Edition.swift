@@ -22,7 +22,7 @@ final class Edition {
   }
 
   /// What a reader opens in, before it's been told otherwise: the paper, wherever there is one.
-  var startingLook: ReadingStyle { book?.look ?? (texts.looks.contains(.paper) ? .paper : texts.looks[0]) }
+  var startingLook: ReadingStyle { texts.looks.contains(.paper) ? .paper : texts.looks[0] }
 
   /// What each note marked in the text is labelled.
   var noteLabels: [Int: String] { book?.noteLabels ?? manuscript?.noteLabels ?? [:] }
@@ -31,8 +31,8 @@ final class Edition {
   func noteText(_ id: Int, traits: UITraitCollection) -> NSAttributedString? {
     if let book { return book.noteText(id, traits: traits) }
     guard let note = manuscript?.notes[id] else { return nil }
-    return Press(style: .paper, sheet: .notes).typed(
-      note.text, math: true, literal: false, labels: [:], size: NoteTip.textSize, leading: NoteTip.leading, traits: traits)
+    return Press(style: .paper, sheet: .notes, traits: traits).typed(
+      note.text, math: true, literal: false, labels: [:], size: NoteTip.textSize, leading: NoteTip.leading)
   }
 
   /// What a note says, for VoiceOver.

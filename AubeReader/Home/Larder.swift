@@ -10,9 +10,7 @@ final class Larder {
   private var waiting: [String: [(UIImage) -> Void]] = [:]
 
   private static func file(_ name: String) -> URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("LibraryMaterials", isDirectory: true)
-      .appendingPathComponent("\(version)-\(name).jpg")
+    Disk.caches.appendingPathComponent("LibraryMaterials", isDirectory: true).appendingPathComponent("\(version)-\(name).jpg")
   }
 
   /// Hands over the picture called `name`, at once if it's in memory, or else

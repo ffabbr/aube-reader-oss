@@ -122,26 +122,6 @@ extension DeskViewController {
         case "marks":
           let r = self.reader!
           for m in r.marksInView() { say("  mark \(m.note) at \(r.content.convert(m.rect, to: self.view))") }
-        case "selftest":
-          // What marks do to text, with nothing to look at.
-          @MainActor func check(_ name: String, _ got: String, _ want: String) { say("  \(got == want ? "ok" : "FAILED") \(name): \(got)\(got == want ? "" : " (wanted \(want))")") }
-          check("strip", NoteToken.strip("a word[^12], and[^3] more"), "a word, and more")
-          check("tighten", NoteToken.tighten("a word [^12], and  [^3] more"), "a word[^12], and[^3] more")
-          check("shift", NoteToken.shift("a[^1] b[^20]", by: 5), "a[^6] b[^25]")
-          check("keeps a mark that stayed", NoteToken.restore("the bees dance[^1] well.", from: "bees dance[^1] very well."), "the bees dance[^1] well.")
-          check("puts back a dropped mark", NoteToken.restore("the bees dance very well.", from: "bees dance,[^1] very well."), "the bees dance[^1] very well.")
-          check("after what closes the word", NoteToken.restore("they dance, in turn.", from: "Bees dance,[^7] then rest."), "they dance,[^7] in turn.")
-          check("at the end if its word is gone", NoteToken.restore("something else entirely.", from: "Bees dance[^4] well."), "something else entirely.[^4]")
-          check("drops an invented mark", NoteToken.restore("bees[^9] dance.", from: "bees dance."), "bees dance.")
-          check("label of a number", MarkLabel.normal("¹²") ?? "nil", "12")
-          check("label of an asterisk", MarkLabel.normal("∗") ?? "nil", "*")
-          check("not a mark", MarkLabel.normal("st") ?? "nil", "nil")
-          check("list", (MarkLabel.list("3–5") ?? []).joined(separator: " "), "3 4 5")
-          check("list of a number and a symbol", (MarkLabel.list("1,∗†") ?? []).joined(separator: " "), "1 * †")
-          check("words in a word", String(Scale.count("one two[^3] [^4] three")), "3")
-          check("sentences past a mark", String(format: "%.1f", Scale.grade(of: "The bee flew.[^1] It came back.")), String(format: "%.1f", Scale.grade(of: "The bee flew. It came back.")))
-          check("address over two lines", NoteToken.joinNote(["See https://a.org/b-", "c/d for it."], known: { _ in true }), "See https://a.org/b-c/d for it.")
-          check("address that ends", NoteToken.joinNote(["See https://a.org/b", "for it."], known: { _ in true }), "See https://a.org/b for it.")
         case "closenote":
           self.closeTips()
           await wait(0.8)

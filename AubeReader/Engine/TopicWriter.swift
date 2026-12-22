@@ -43,7 +43,7 @@ final class TopicWriter {
     """
 
   @MainActor private func write() async {
-    for attempt in 0..<2 where title == nil || deck == nil {
+    for _ in 0..<2 where title == nil || deck == nil {
       // Past this, the skeleton has shown long enough; the page does without.
       let task = Task { @MainActor in try await self.stream() }
       let watchdog = Task {
@@ -52,7 +52,7 @@ final class TopicWriter {
       }
       let done = (try? await task.value) != nil
       watchdog.cancel()
-      if done || attempt == 1 { break }
+      if done { break }
     }
     wordsSettled = true
     onChange?()
@@ -124,11 +124,7 @@ final class TopicWriter {
     if !drawings.isEmpty { k.drawings = drawings.map(\.id) }
     guard k.title != nil || k.drawings != nil else { return }
     Self.kept[paragraph] = k
-    let all = Self.kept
-    let file = Self.file
-    DispatchQueue.global(qos: .utility).async {
-      Disk.writeJSON(all, to: file)
-    }
+    Disk.writeJSONLater(Self.kept, to: Self.file)
   }
 
   /// Reads the library and what's been kept ahead of the first long press.

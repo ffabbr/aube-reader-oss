@@ -2,9 +2,9 @@ import UIKit
 
 // ─── The library's paper ─────────────────────────────────────────────────────
 
-/// The library is laid out on an old sheet of paper: cream gone a little
-/// yellow by day, a sheet read by lamplight at night. The one place the app
-/// leans warm; the desk and its pages keep to `Palette`'s greys.
+/// The welcome and Settings are laid out on an old sheet of paper: cream gone
+/// a little yellow by day, a sheet read by lamplight at night. With the library,
+/// the one place the app leans warm; the reader keeps to `Palette`'s greys.
 enum Parchment {
   static let paper = rgb(0xf2ecdf, 0x1b1a18)
   /// Iron-gall ink: the headings, and everything written on the sheet.
@@ -36,29 +36,17 @@ enum Parchment {
     }
   }
 
-  /// A heading written by hand, in a copperplate roundhand.
-  static func script(_ size: CGFloat) -> UIFont {
-    UIFont(name: "SnellRoundhand-Bold", size: size) ?? LibraryFace.serif(size, .semibold)
-  }
-
-  static func italic(_ size: CGFloat) -> UIFont {
-    UIFont(name: "Baskerville-Italic", size: size) ?? .italicSystemFont(ofSize: size)
-  }
-
-  /// Dresses a navigation bar for the paper: no fill of its own, everything
-  /// in its ink, or `ink` if what's behind it isn't paper, and its titles in
-  /// roundhand unless `script` is false.
-  static func dress(_ bar: UINavigationBar, script: Bool = true, ink given: UIColor? = nil) {
-    let ink = given ?? self.ink
+  /// Dresses a navigation bar for the paper: no fill of its own, and everything
+  /// in the library's lettering, in `ink`.
+  static func dress(_ bar: UINavigationBar, ink: UIColor = ink) {
     bar.tintColor = ink
     let look = UINavigationBarAppearance()
     look.configureWithTransparentBackground()
-    look.largeTitleTextAttributes = [.font: script ? Parchment.script(58) : LibraryFace.rounded(34, .bold), .foregroundColor: ink]
-    look.titleTextAttributes = [.font: script ? Parchment.script(28) : LibraryFace.rounded(17, .semibold), .foregroundColor: ink]
+    look.titleTextAttributes = [.font: LibraryFace.rounded(17, .semibold), .foregroundColor: ink]
     let button = UIBarButtonItemAppearance()
-    var lettering: [NSAttributedString.Key: Any] = [.foregroundColor: ink]
-    if !script { lettering[.font] = LibraryFace.rounded(17, .medium) }
-    for state in [button.normal, button.highlighted] { state.titleTextAttributes = lettering }
+    for state in [button.normal, button.highlighted] {
+      state.titleTextAttributes = [.font: LibraryFace.rounded(17, .medium), .foregroundColor: ink]
+    }
     look.buttonAppearance = button
     look.doneButtonAppearance = button
     bar.standardAppearance = look
@@ -67,24 +55,22 @@ enum Parchment {
   }
 }
 
-/// The sheet behind the library: a fine grain with fibres in it, tiled; and
-/// over it, drawn once for the whole screen, the clouding of old paper and
-/// edges gone brown.
-/// All of it held back, so it reads as paper rather than as a picture of it;
-/// further still at a `strength` below 1. Pale paper swallows the clouding
-/// that dark paper shows, so by day it is laid on more heavily.
+/// The sheet behind the welcome and Settings: a fine grain with fibres in it,
+/// tiled; and over it, drawn once for the whole screen, the clouding of old
+/// paper and edges gone brown. All of it held back, so it reads as paper rather
+/// than as a picture of it. Pale paper swallows the clouding that dark paper
+/// shows, so by day it is laid on more heavily.
 final class PaperBackdrop: UIView {
   private let grain = UIView()
   private let age = UIImageView()
-  private let strength: CGFloat
   private var drawn: (CGSize, UIUserInterfaceStyle)?
 
-  init(strength: CGFloat = 1) {
-    self.strength = strength
-    super.init(frame: .zero)
+  override init(frame: CGRect) {
+    super.init(frame: frame)
     isUserInteractionEnabled = false
     backgroundColor = Parchment.paper
     age.contentMode = .scaleToFill
+    grain.alpha = 0.45
     addSubview(age)
     addSubview(grain)
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: PaperBackdrop, _) in self.setNeedsLayout() }
@@ -101,9 +87,7 @@ final class PaperBackdrop: UIView {
     guard bounds.width > 0, drawn?.0 != bounds.size || drawn?.1 != style else { return }
     if drawn?.1 != style {
       grain.backgroundColor = PaperBackdrop.grain(traitCollection)
-      let night = style == .dark
-      age.alpha = (night ? 0.55 : 0.8) * strength
-      grain.alpha = 0.3 + 0.3 * strength
+      age.alpha = style == .dark ? 0.275 : 0.4
     }
     drawn = (bounds.size, style)
     age.image = PaperBackdrop.aged(bounds.size, traitCollection)

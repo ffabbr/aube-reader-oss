@@ -32,7 +32,6 @@ struct PageBlock {
   var tile: CGRect
   /// In the page's layout it has no tile of its own: it overlaps something else there.
   var loose = false
-  var photo = false
 }
 
 /// A page, cut into tiles, with its blocks in the order they read.
@@ -480,8 +479,8 @@ struct PageAnalyzer {
       guard g.hi - g.lo >= wide else { return false }
       if g.hi - g.lo > body * 3 { return true }
       // Math above and below it, one over the other, is one formula.
-      let above = els.filter { $0.run >= 0 && $0.rect.maxY <= g.lo + 0.5 && $0.rect.maxY > g.lo - body && mathRun(raw.runs[$0.run]) }
-      let below = els.filter { $0.run >= 0 && $0.rect.minY >= g.hi - 0.5 && $0.rect.minY < g.hi + body && mathRun(raw.runs[$0.run]) }
+      let above = els.filter { $0.run >= 0 && $0.rect.maxY <= g.lo + 0.5 && $0.rect.maxY > g.lo - body && mathy(raw.runs[$0.run].words) }
+      let below = els.filter { $0.run >= 0 && $0.rect.minY >= g.hi - 0.5 && $0.rect.minY < g.hi + body && mathy(raw.runs[$0.run].words) }
       return !above.contains { a in below.contains { b in min(a.rect.maxX, b.rect.maxX) > max(a.rect.minX, b.rect.minX) - body * 2 } }
     }.map { ($0.lo + $0.hi) / 2 }.sorted()
     if !cuts.isEmpty { return split(rect, els, at: cuts, depth: depth) }
@@ -494,24 +493,22 @@ struct PageAnalyzer {
     let top = els.map(\.rect.minY).min()!
     let bottom = els.map(\.rect.maxY).max()!
     guard bottom - top < body * 11 else { return false }
-    let math = els.filter { mathRun(raw.runs[$0.run]) }.count
+    let math = els.filter { mathy(raw.runs[$0.run].words) }.count
     // Short bits of plain text ("where", "(4)") come with them, but sentences don't.
-    let sentences = els.filter { raw.runs[$0.run].words.filter { $0.text.count >= 3 && $0.script == 0 }.count >= 5 && !mathRun(raw.runs[$0.run]) }.count
+    let sentences = els.filter { raw.runs[$0.run].words.filter { $0.text.count >= 3 && $0.script == 0 }.count >= 5 && !mathy(raw.runs[$0.run].words) }.count
     return sentences == 0 && Double(math) >= Double(els.count) * 0.5
   }
 
-  /// Whether a run is mostly math.
-  private func mathRun(_ r: RawRun) -> Bool {
+  private func isMathFont(_ font: Int) -> Bool { fonts[safe: font]?.math == true }
+
+  /// Whether much of what `words` say is math: in a font of symbols, raised or lowered, or a symbol.
+  private func mathy(_ words: [RawWord]) -> Bool {
     var math = 0
     var total = 0
-    for w in r.words {
+    for w in words {
       let n = w.text.count
       total += n
-      if (fonts.indices.contains(w.font) && fonts[w.font].math) || w.script != 0 {
-        math += n
-      } else {
-        math += w.text.unicodeScalars.filter(Structure.mathSymbols.contains).count
-      }
+      math += isMathFont(w.font) || w.script != 0 ? n : w.text.unicodeScalars.filter(Structure.mathSymbols.contains).count
     }
     return total > 0 && Double(math) / Double(total) > 0.3
   }
@@ -565,8 +562,9 @@ struct PageAnalyzer {
   private func tableEls(_ node: Node) -> [El]? {
     var cols: [[El]] = []
     for k in node.kids {
-      guard let leafEls = Self.gather(k), !leafEls.isEmpty else { return nil }
-      cols.append(leafEls)
+      let els = Self.gather(k)
+      guard !els.isEmpty else { return nil }
+      cols.append(els)
     }
     guard cols.count >= 2 else { return nil }
     let all = cols.flatMap { $0 }
@@ -601,10 +599,11 @@ struct PageAnalyzer {
     return all
   }
 
-  private static func gather(_ node: Node) -> [El]? {
+  /// Everything in `node`, however far in.
+  private static func gather(_ node: Node) -> [El] {
     switch node.kind {
     case .leaf: return node.els
-    case .stack, .side: return node.kids.flatMap { gather($0) ?? [] }
+    case .stack, .side: return node.kids.flatMap(gather)
     }
   }
 
@@ -703,20 +702,9 @@ struct PageAnalyzer {
   private func isFormula(_ l: TextLine, left: CGFloat, right: CGFloat) -> Bool {
     let width = max(right - left, 1)
     guard l.rect.minX - left > width * 0.04 || l.rect.maxX < right - width * 0.04 else { return false }
-    var math = 0
-    var total = 0
-    for w in l.words {
-      let n = w.text.count
-      total += n
-      if (fonts.indices.contains(w.font) && fonts[w.font].math) || w.script != 0 {
-        math += n
-      } else {
-        math += w.text.unicodeScalars.filter(Structure.mathSymbols.contains).count
-      }
-    }
     // Sentences have long words of plain letters; a formula has few.
-    let longest = l.words.filter { $0.script == 0 && !(fonts.indices.contains($0.font) && fonts[$0.font].math) }.map(\.text.count).max() ?? 0
-    return total > 0 && Double(math) / Double(total) > 0.3 && l.words.count <= 40 && longest <= 8
+    let longest = l.words.filter { $0.script == 0 && !isMathFont($0.font) }.map(\.text.count).max() ?? 0
+    return l.words.count <= 40 && longest <= 8 && mathy(l.words)
   }
 
   /// Divides a column's lines into paragraphs, by the leading, the indents, and what the type does.
@@ -911,6 +899,6 @@ struct PageAnalyzer {
   }
 
   private func pictureBlock(_ a: Atom, tile: CGRect, loose: Bool) -> PageBlock {
-    PageBlock(kind: a.kind, lines: a.lines, ink: a.rect, tile: tile, loose: loose, photo: a.photo)
+    PageBlock(kind: a.kind, lines: a.lines, ink: a.rect, tile: tile, loose: loose)
   }
 }

@@ -34,14 +34,13 @@ struct Press {
   /// The body text size.
   var size: CGFloat { sheet.fontSize }
   private var column: CGFloat { CGFloat(sheet.column) }
-  private var full: CGFloat { CGFloat(sheet.width) }
   /// The whole width of the text.
-  var fullWidth: CGFloat { full }
+  var fullWidth: CGFloat { CGFloat(sheet.width) }
 
   // ─── Paper ─────────────────────────────────────────────────────────────
 
   fileprivate func paper(_ n: Int) -> [Band] {
-    let w = full
+    let w = fullWidth
     var e: [Entry] = []
     let m = manuscript
     e.append(text(rich(m.preprint, size: size * 0.62, color: Palette.muted, bold: true, tracking: 1.4), width: w, below: size * 1.1))
@@ -107,7 +106,7 @@ struct Press {
     let ids = Array(Set(m.authorNotes.flatMap { $0 })).sorted()
     guard !ids.isEmpty else { return nil }
     let lines = ids.compactMap { id in m.notes[id].map { "^{\($0.label)}\u{2009}" + $0.text } }.joined(separator: "\n")
-    let body = typed(lines, math: true, literal: false, labels: [:], size: s, color: color, align: serif ? .justified : .natural, leading: 1.35, traits: traits)
+    let body = typed(lines, math: true, literal: false, labels: [:], size: s, color: color, align: serif ? .justified : .natural, leading: 1.35)
     let h = textHeight(body, width)
     let above = s * 1.2
     return .block(
@@ -121,7 +120,7 @@ struct Press {
   // ─── Journal ───────────────────────────────────────────────────────────
 
   fileprivate func journal(_ core: Int, _ n: Int, height: (Int) -> Double) -> [Band] {
-    let w = full
+    let w = fullWidth
     let col = column
     let m = manuscript
     var head: [Entry] = []
@@ -371,7 +370,7 @@ struct Press {
 
   /// A line of the title page whose notes open from their marks.
   private func marked(_ s: String, size: CGFloat, align: NSTextAlignment = .natural, width: CGFloat, below: CGFloat) -> Entry {
-    let a = typed(s, math: false, literal: false, labels: manuscript.noteLabels, size: size, align: align, traits: traits)
+    let a = typed(s, math: false, literal: false, labels: manuscript.noteLabels, size: size, align: align)
     let entry = text(a, width: width, below: below)
     if case let .block(b) = entry { b.show(Press.markRects(a, width: width, origin: .zero), traits: traits) }
     return entry
@@ -604,13 +603,8 @@ struct Press {
       })
   }
 
-  /// A run of text across `width`, with room above and below.
-  func textBlock(_ s: NSAttributedString, width: CGFloat, above: CGFloat = 0, below: CGFloat = 0) -> Entry {
-    text(s, width: width, above: above, below: below)
-  }
-
   /// A run of text across `width`, with room above and below, and `inset` from either side.
-  private func text(_ s: NSAttributedString, width: CGFloat, inset: CGFloat = 0, above: CGFloat = 0, below: CGFloat = 0) -> Entry {
+  func text(_ s: NSAttributedString, width: CGFloat, inset: CGFloat = 0, above: CGFloat = 0, below: CGFloat = 0) -> Entry {
     let w = width - 2 * inset
     let h = textHeight(s, w)
     return .block(Block(width: width, height: above + h + below) { _ in drawText(s, CGRect(x: inset, y: above, width: w, height: h)) })
@@ -746,7 +740,7 @@ extension Press {
   /// than written, takes every character as itself; any other reads `rich`'s markup.
   func typed(
     _ text: String, math: Bool, literal: Bool, labels: [Int: String], size: CGFloat, color: UIColor = Palette.ink,
-    bold: Bool = false, align: NSTextAlignment = .natural, leading: CGFloat? = nil, traits: UITraitCollection
+    bold: Bool = false, align: NSTextAlignment = .natural, leading: CGFloat? = nil
   ) -> NSAttributedString {
     let own = { (t: String) in literal ? Press.escaped(t) : t }
     guard math || text.contains("[^") else { return rich(own(text), size: size, color: color, bold: bold, align: align, leading: leading) }
@@ -759,7 +753,7 @@ extension Press {
           out.append(rich(own(s), size: size, color: color, bold: bold, align: align, leading: leading))
         case let .mark(id):
           guard let label = labels[id] else { continue }
-          out.append(markRun(id, label, size: size, traits: traits))
+          out.append(markRun(id, label, size: size))
         }
       }
     }
@@ -786,7 +780,7 @@ extension Press {
   }
 
   /// A note's mark among words set by UIKit, the same size whatever they're set at.
-  private func markRun(_ id: Int, _ label: String, size: CGFloat, traits: UITraitCollection) -> NSAttributedString {
+  private func markRun(_ id: Int, _ label: String, size: CGFloat) -> NSAttributedString {
     let diameter = Halo.diameter(self.size)
     let image = Halo.image(label, diameter: diameter, ink: Palette.ink.resolvedColor(with: traits), scale: max(traits.displayScale, 1))
     let attachment = NSTextAttachment()
@@ -825,7 +819,7 @@ extension Press {
   }
 
   /// Text as found holds asterisks and underscores that mean only themselves.
-  static func escaped(_ t: String) -> String {
+  private static func escaped(_ t: String) -> String {
     var out = ""
     out.reserveCapacity(t.count)
     for c in t {

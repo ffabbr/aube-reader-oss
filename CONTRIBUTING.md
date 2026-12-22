@@ -7,7 +7,7 @@ Issues and pull requests are welcome.
   file, named after it; a helper used in more than one folder goes in
   `Support/`.
 - Run `xcodegen generate` after adding or moving files, and commit the project.
-- Build without warnings and check light and dark, portrait and landscape.
+- Build without warnings, run the tests (⌘U) and check light and dark, portrait and landscape.
 - Never commit `Local.xcconfig`.
 
 ## Driving the app from a script
@@ -27,7 +27,6 @@ open 0
 look 1
 contents
 shot /tmp/contents.png
-selftest
 quit
 ```
 
@@ -35,8 +34,7 @@ The commands are in `Desk/DeskViewController+Drive.swift`: among them `import`
 a file and wait until it's `ready` or `done`, `open` a document, `look` (0
 plain, 1 paper, 2 journal), `scroll`, `shorter`/`longer`/`easier`/`harder`,
 `topic x y`, `tapnote`, `contents`, `settings`, `style dark`, `orient
-landscape`, `shot` a screenshot to a path, `selftest` to check how footnote
-marks are handled, and `quit`. None of this is in a release build.
+landscape`, `shot` a screenshot to a path, and `quit`. None of this is in a release build.
 
 ## The bundled documents
 

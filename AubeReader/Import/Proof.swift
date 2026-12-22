@@ -5,11 +5,21 @@ import UIKit
 /// what it checks is what a reader would see.
 @MainActor
 enum Proof {
+  /// How wide a page is drawn, in pixels, and how far down one in the clean look is.
   private static let wide = 1224
+  private static let tallest: CGFloat = 2800
 
   private static func atlas(_ doc: ImportedDoc, _ file: URL) -> PageAtlas { PageAtlas(url: file, pages: doc.pages) }
 
   private static func jpeg(_ image: UIImage) -> Data? { image.jpegData(compressionQuality: 0.72) }
+
+  /// A picture `size` pixels across, drawn by `draw`, as a JPEG.
+  private static func draw(_ size: CGSize, _ draw: (UIGraphicsImageRendererContext) -> Void) -> Data? {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return jpeg(UIGraphicsImageRenderer(size: size, format: format).image(actions: draw))
+  }
 
   private static let light = UITraitCollection {
     $0.userInterfaceStyle = .light
@@ -29,10 +39,7 @@ enum Proof {
     else { return nil }
     let size = CGSize(width: image.width, height: image.height)
     let s = size.width / info.size.width
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    let drawn = UIGraphicsImageRenderer(size: size, format: format).image { r in
+    return draw(size) { r in
       UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
       let ctx = r.cgContext
       for b in doc.blocks {
@@ -50,16 +57,15 @@ enum Proof {
       let tick: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: UIColor.systemRed]
       ctx.setStrokeColor(UIColor.systemRed.cgColor)
       ctx.setLineWidth(1)
-      for k in stride(from: 0, through: 1000, by: 100) {
-        let x = size.width * CGFloat(k) / 1000
-        let y = size.height * CGFloat(k) / 1000
+      for k in stride(from: 0, through: Int(Fix.boxScale), by: 100) {
+        let x = size.width * CGFloat(k) / Fix.boxScale
+        let y = size.height * CGFloat(k) / Fix.boxScale
         ctx.stroke(CGRect(x: x, y: 0, width: 0.5, height: 8))
         ctx.stroke(CGRect(x: 0, y: y, width: 8, height: 0.5))
         ("\(k)" as NSString).draw(at: CGPoint(x: min(x + 2, size.width - 28), y: 8), withAttributes: tick)
         ("\(k)" as NSString).draw(at: CGPoint(x: 10, y: min(y, size.height - 14)), withAttributes: tick)
       }
     }
-    return jpeg(drawn)
   }
 
   private static func roleColor(_ role: BlockRole) -> UIColor {
@@ -90,21 +96,18 @@ enum Proof {
     func tall(_ item: ImportedBook.ProofEntry) -> CGFloat {
       switch item {
       case let .block(b, _): return CGFloat(b.height)
-      case let .text(_, t, _): return CGFloat(setter.layout(t).height) + 14
+      case let .text(_, t): return CGFloat(setter.layout(t).height) + 14
       }
     }
-    let total = min(shown.reduce(CGFloat(40)) { $0 + tall($1) }, 2800)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
+    let size = CGSize(width: width, height: min(max(shown.reduce(40) { $0 + tall($1) }, 120), tallest))
     let tag: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 15), .foregroundColor: UIColor.systemRed]
-    let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: max(total, 120)), format: format).image { r in
+    return draw(size) { r in
       let ctx = r.cgContext
       light.performAsCurrent {
         UIColor.white.setFill()
-        r.fill(CGRect(x: 0, y: 0, width: width, height: max(total, 120)))
+        r.fill(CGRect(origin: .zero, size: size))
         var y: CGFloat = 20
-        for item in shown where y < 2800 {
+        for item in shown where y < tallest {
           switch item {
           case let .block(b, id):
             ctx.saveGState()
@@ -115,9 +118,9 @@ enum Proof {
             }
             ctx.restoreGState()
             if let id { ("#\(id)" as NSString).draw(at: CGPoint(x: 8, y: y + 2), withAttributes: tag) }
-          case let .text(id, text, ink):
+          case let .text(id, text):
             let l = setter.layout(text)
-            ctx.setFillColor(ink.cgColor)
+            ctx.setFillColor(UIColor.black.cgColor)
             for w in l.words { drawPieces(w.glyphs.pieces, in: ctx, x: margin + w.x, baseline: y + w.y + setter.baseline) }
             ("#\(id)" as NSString).draw(at: CGPoint(x: 8, y: y + 2), withAttributes: tag)
           }
@@ -125,7 +128,6 @@ enum Proof {
         }
       }
     }
-    return jpeg(image)
   }
 
   /// A page of the Magazine look, with every paragraph as a reader changing it would see it: set live, in the nearest font.
@@ -136,10 +138,7 @@ enum Proof {
     let size = CGSize(width: raster.width, height: raster.height)
     let sheet = Sheet(left: 0, width: Double(size.width), column: Double(size.width), gutter: 0, columns: 1, fontSize: 12)
     let s = size.width / info.size.width
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    let image = UIGraphicsImageRenderer(size: size, format: format).image { r in
+    return draw(size) { r in
       UIImage(cgImage: raster).draw(in: CGRect(origin: .zero, size: size))
       let ctx = r.cgContext
       for (i, b) in book.paragraphs.enumerated() {
@@ -153,6 +152,5 @@ enum Proof {
         for w in l.words { drawPieces(w.glyphs.pieces, in: ctx, x: box.minX + w.x, baseline: box.minY + w.y + setter.baseline) }
       }
     }
-    return jpeg(image)
   }
 }

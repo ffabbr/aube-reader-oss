@@ -69,6 +69,9 @@ final class Para {
 
   var fading: Bool { !arriving.isEmpty || !going.isEmpty || grew != nil }
 
+  /// Every layer its words are drawn in, or were.
+  fileprivate var layers: [WordLayer] { items.flatMap { [$0.layer, $0.alt].compactMap { $0 } } + spare }
+
   /// Puts away what was fading at once: what came shows, what went is gone.
   fileprivate func settle() {
     arriving = [:]
@@ -89,10 +92,7 @@ final class ReaderView: UIView {
   let edition: Edition
   /// The page itself, clipped to the screen; everything drawn goes in it.
   let content = UIView()
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError() }
-  let stage = StillLayer()
+  private let stage = StillLayer()
   let paras: [Para]
   private(set) var style: ReadingStyle
   /// Called after the look changes, so what depends on the look can follow.
@@ -153,7 +153,7 @@ final class ReaderView: UIView {
     content.clipsToBounds = true
     addSubview(content)
     stage.anchorPoint = .zero
-    self.content.layer.addSublayer(stage)
+    content.layer.addSublayer(stage)
     if !windowed {
       for p in paras {
         stage.addSublayer(p.layer)
@@ -173,11 +173,18 @@ final class ReaderView: UIView {
         self?.onContents?()
         return true
       },
+      UIAccessibilityCustomAction(name: "Library") { [weak self] _ in
+        self?.onHome?()
+        return true
+      },
     ]
     registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: ReaderView, _) in
       self.restyle()
     }
   }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
 
   var typeset: Typeset { edition.typeset(style) }
   private var lineHeight: Double { Double(typeset.setter.lineHeight) }
@@ -209,7 +216,7 @@ final class ReaderView: UIView {
     let p = paras[i]
     let d = edition.texts.draft(i, Int(p.c.target.rounded()), Int(p.z.target.rounded()))
     guard d.text.contains("[^") else { return text(of: i) }
-    let said = NoteToken.keep(d.text) { id in self.edition.spokenNote(id).map { " (Footnote: \($0))" } }
+    let said = NoteToken.replaceMarks(in: d.text) { id in self.edition.spokenNote(id).map { " (Footnote: \($0))" } }
     return edition.book != nil ? said : said.replacingOccurrences(of: "$", with: "")
   }
 
@@ -233,7 +240,7 @@ final class ReaderView: UIView {
     replan()
     for p in paras {
       p.settle()
-      for l in p.items.flatMap({ [$0.layer] + ($0.alt.map { [$0] } ?? []) }) + p.spare {
+      for l in p.layers {
         l.ink = p.ink ?? ink
         l.contentsScale = scale
       }
@@ -307,23 +314,24 @@ final class ReaderView: UIView {
     refreshMenu()
   }
 
+  /// Whether the buttons were last dressed bare.
+  private var bare: Bool?
+
   /// Home is dressed as Aa is: bare on the plain look, if the margin keeps the text
   /// clear of them, and on a circle otherwise. The ring goes by the same margin.
-  private var dressed: (bare: Bool, ink: ReadingStyle)?
-
   private func dressButtons() {
     let cramped = CGFloat(edition.sheet(.plain).left) < homeButton.frame.maxX
+    ring.plated = cramped
     let bare = style == .plain && !cramped
     // Called with every layout, and dressing a button asks for another.
-    guard dressed?.bare != bare || dressed?.ink != style else { ring.plated = cramped; return }
-    dressed = (bare, style)
+    guard bare != self.bare else { return }
+    self.bare = bare
     for button in [styleButton, homeButton] {
       var config = button.configuration ?? .plain()
       config.baseForegroundColor = bare ? Palette.quiet : Palette.ink
       config.background.backgroundColor = bare ? .clear : Palette.fill
       button.configuration = config
     }
-    ring.plated = cramped
   }
 
   // ─── Reading style ───────────────────────────────────────────────────────
@@ -337,7 +345,7 @@ final class ReaderView: UIView {
     styleButton.isPointerInteractionEnabled = true
     styleButton.accessibilityLabel = "Reading Style"
     styleButton.showsMenuAsPrimaryAction = true
-    // The current look and model can change, so the menu is rebuilt each time it opens.
+    // The current look can change, so the menu is rebuilt each time it opens.
     styleButton.addAction(UIAction { [weak self] _ in self?.refreshMenu() }, for: .menuActionTriggered)
     styleName.font = .systemFont(ofSize: 13, weight: .medium)
     styleName.lineBreakMode = .byTruncatingTail
@@ -361,20 +369,17 @@ final class ReaderView: UIView {
     content.addSubview(ring)
   }
 
-  private func refreshMenu() { styleButton.menu = UIMenu(children: styleMenu()) }
-
-  /// The looks to choose from.
-  private func styleMenu() -> [UIMenuElement] {
-    let looks = edition.texts.looks.map { s in
+  /// Offers the looks to choose from.
+  private func refreshMenu() {
+    styleButton.menu = UIMenu(children: edition.texts.looks.map { s in
       UIAction(title: edition.name(s), image: UIImage(systemName: s.symbol), state: s == style ? .on : .off) { [weak self] _ in
         self?.setStyle(s)
       }
-    }
-    return [UIMenu(options: .displayInline, children: looks)]
+    })
   }
 
   /// Plain, then paper, then journal, then plain again: whichever of them the text has.
-  @objc func nextStyle() {
+  private func nextStyle() {
     let looks = edition.texts.looks
     guard looks.count > 1 else { return }
     setStyle(looks[((looks.firstIndex(of: style) ?? 0) + 1) % looks.count])
@@ -438,7 +443,7 @@ final class ReaderView: UIView {
     // Layers already showing a word keep showing it, so most words are drawn only
     // once. Matched by the typeset word itself, so a change of face redraws them.
     var free: [ObjectIdentifier: [WordLayer]] = [:]
-    for l in p.items.flatMap({ [$0.layer] + ($0.alt.map { [$0] } ?? []) }) + p.spare {
+    for l in p.layers {
       if let g = l.glyphs { free[ObjectIdentifier(g), default: []].append(l) }
     }
     // A word that appears more than once keeps its layers in reading order, the
@@ -704,7 +709,7 @@ final class ReaderView: UIView {
   /// Lets go of a paragraph far from the screen, keeping only how tall it is.
   private func park(_ p: Para, _ pi: Int) {
     if !p.items.isEmpty || !p.spare.isEmpty {
-      for l in p.items.flatMap({ [$0.layer] + ($0.alt.map { [$0] } ?? []) }) + p.spare { l.removeFromSuperlayer() }
+      for l in p.layers { l.removeFromSuperlayer() }
       p.items = []
       p.spare = []
       p.settle()
@@ -1197,7 +1202,7 @@ final class ReaderView: UIView {
 
   /// Whether a paragraph that changes length pushes down only what lies below
   /// it in its own column, rather than the page around the fingers.
-  var growsDown: Bool { style == .journal && (sheet.columns > 1 || edition.book != nil) }
+  private var growsDown: Bool { style == .journal && (sheet.columns > 1 || edition.book != nil) }
 
   /// When columns grow downward, holds still the top of the earliest paragraph
   /// a change will reach (`reach` paragraphs before `focus` in reading order),

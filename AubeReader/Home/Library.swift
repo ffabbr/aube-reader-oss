@@ -2,7 +2,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The home screen: every document as a book in a carousel standing on a timber
-/// panel, with Settings and a plus in the navigation bar above it.
+/// panel by lamplight, by day as by night, with Settings and a plus in the
+/// navigation bar above it.
 final class LibraryViewController: UIViewController {
   /// A document was picked: its index.
   var onOpen: ((Int) -> Void)?
@@ -30,7 +31,7 @@ final class LibraryViewController: UIViewController {
   /// The library in the navigation controller it lives in.
   func inNavigation() -> UINavigationController {
     let nav = UINavigationController(rootViewController: self)
-    Parchment.dress(nav.navigationBar, script: false, ink: Parchment.gilt)
+    Parchment.dress(nav.navigationBar, ink: Parchment.gilt)
     nav.navigationBar.overrideUserInterfaceStyle = .dark
     return nav
   }
@@ -51,9 +52,6 @@ final class LibraryViewController: UIViewController {
 
     panel.frame = view.bounds
     panel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    // The library is always the walnut panel by lamplight, by day as by night.
-    panel.overrideUserInterfaceStyle = .dark
-    lamp.overrideUserInterfaceStyle = .dark
     view.addSubview(panel)
 
     let c = UICollectionView(frame: view.bounds, collectionViewLayout: UICollectionViewFlowLayout())

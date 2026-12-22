@@ -1,23 +1,20 @@
 import Foundation
 
-/// A document whose paragraphs are each written once, at one point of the
-/// grid (level 3, length 3 on `Scale`), and rewritten by the model into every
-/// other version as the reader comes near it. Every version written is kept,
-/// on disk, so it's only ever written once.
+/// A document whose paragraphs are each written once, as they were found, and
+/// rewritten by the model into every other version as the reader comes near it.
+/// Every version written is kept, on disk, so it's only ever written once.
 final class LiveText: Versions {
-  /// What the app ships for a live document: one version of each paragraph.
-  struct Source: Decodable {
+  /// A document as it was found: one version of each paragraph.
+  struct Source {
     let title: String
-    let authors: [String]
     /// What the document is about, so the levels' "in the field" means something.
     let field: String
     let paragraphs: [String]
-    /// For a document found rather than written to measure, which runs to any
-    /// length and level: each paragraph's level as found, and its ladder of lengths.
-    var levels: [Int]?
-    var ladders: [[Int]]?
+    /// Each paragraph's level as found, and its ladder of lengths.
+    let levels: [Int]
+    let ladders: [[Int]]
     /// Its language, where that's known. Levels are measured only in English.
-    var language: String?
+    let language: String?
   }
 
   /// One version: paragraph `p` at difficulty `c` and zoom `z`.
@@ -37,19 +34,15 @@ final class LiveText: Versions {
   let defaultDifficulty = Scale.middle
   let defaultZoom = 3
   var coreCount: Int { count }
-  /// By default only plain prose; a document that was imported has what it needs for the others.
-  var looks: [ReadingStyle] = [.plain]
+  let looks: [ReadingStyle]
 
-  func home(_ p: Int) -> (c: Int, z: Int) { (source.levels?[safe: p] ?? defaultDifficulty, defaultZoom) }
+  func home(_ p: Int) -> (c: Int, z: Int) { (source.levels[p], defaultZoom) }
 
   /// How many words version `z` of paragraph `p` should run to.
-  func length(_ p: Int, _ z: Int) -> Int { source.ladders?[safe: p]?[safe: z] ?? Scale.lengths[z] }
+  func length(_ p: Int, _ z: Int) -> Int { source.ladders[p][z] }
 
   /// How far from that it may run: under half a step, so neighbors never overlap.
-  func slack(_ p: Int, _ z: Int) -> Int {
-    guard source.ladders != nil else { return Scale.lengthSlack }
-    return max(Scale.lengthSlack, length(p, z) / 8)
-  }
+  func slack(_ p: Int, _ z: Int) -> Int { max(Scale.lengthSlack, length(p, z) / 8) }
 
   /// Whether the measure of grade means anything for this text.
   var graded: Bool { source.language.map { $0.hasPrefix("en") } ?? true }
@@ -63,9 +56,10 @@ final class LiveText: Versions {
   var onChange: ((Key?) -> Void)?
   private var saving: DispatchWorkItem?
 
-  init(id: String, source: Source) {
+  init(id: String, source: Source, looks: [ReadingStyle]) {
     self.id = id
     self.source = source
+    self.looks = looks
     load()
   }
 
@@ -156,15 +150,14 @@ final class LiveText: Versions {
     return saved
   }
 
-  /// Writes the versions to disk a moment after the last change, away from the main thread.
+  /// Writes the versions to disk a moment after the last change, away from the
+  /// main thread. Not if the text is let go first, as when its document is deleted.
   private func save() {
     saving?.cancel()
-    let saved = everything
-    let file = self.file
-    let work = DispatchWorkItem {
-      DispatchQueue.global(qos: .utility).async {
-        Disk.writeJSON(saved, to: file)
-      }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.saving = nil
+      Disk.writeJSONLater(self.everything, to: self.file)
     }
     saving = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)

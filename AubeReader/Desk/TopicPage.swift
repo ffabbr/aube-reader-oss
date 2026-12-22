@@ -195,72 +195,7 @@ final class TopicPage: UIView {
     guard w > 0 else { return }
     let pad: CGFloat = w > 600 ? 36 : 22
     let inner = w - 2 * pad
-    var y: CGFloat = 52 + lead
-    // Narrower labels sit centered in the column.
-    func fit(_ l: UILabel, _ y: CGFloat, width: CGFloat? = nil) -> CGFloat {
-      let lw = width ?? inner
-      let h = l.sizeThatFits(CGSize(width: lw, height: .greatestFiniteMagnitude)).height
-      place(l, CGRect(x: pad + (inner - lw) / 2, y: y, width: lw, height: h))
-      return y + h
-    }
-    func measure(_ l: UILabel, _ width: CGFloat) -> CGFloat {
-      l.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-    }
-    // The title and the line under it, stacked from `y`, centered in the room
-    // kept for them, which doesn't change when they come; returns where that
-    // room ends.
-    func words(_ y: CGFloat, gap: CGFloat) -> CGFloat {
-      let dw = min(inner, 600)
-      fitTitle(inner)
-      // Counting the line beneath at its full room, so the title stays put when it comes.
-      let told = measure(title, inner) + gap + TopicPage.deckRoom
-      let room = TopicPage.kept
-      _ = fit(deck, fit(title, y + (room - told) / 2) + gap, width: dw)
-      placeBones(y, room, x: pad + (inner - dw) / 2, width: dw)
-      return y + room
-    }
-    do {
-      // Two small drawings either side of the title, the pair stacked from the
-      // top of the page and the title set a little lower, the drawings leaning
-      // in toward it. Each drawing is fitted to the same box by what it draws,
-      // and the box sits in the middle of the room beside the title, so the
-      // four weigh about the same and stand evenly apart. Too narrow for
-      // that, the four stand in a row above the title.
-      let middle = min(420, (inner * 0.46).rounded())
-      let side = (inner - middle) / 2
-      let tw = min(180, side - 40)
-      let th = (tw * 0.6).rounded()
-      let gap = (th * 0.45).rounded()
-      if middle >= 280 && tw >= 110 {
-        fitTitle(middle)
-        let told = measure(title, middle) + 12 + TopicPage.deckRoom
-        let words = TopicPage.kept
-        let pair = 2 * th + gap
-        // The upper pair rides above the title's first line.
-        let drop = max(0, (pair - words) / 2 + th * 0.7)
-        let ty = fit(title, y + drop + (words - told) / 2, width: middle)
-        _ = fit(deck, ty + 12, width: middle)
-        placeBones(y + drop, words, x: pad + (inner - middle) / 2, width: middle)
-        for (i, t) in tiles.enumerated() {
-          // The upper pair moves in over the title's corners; the lower pair
-          // keeps to the middle of its side.
-          let inward = i < 2 ? (tw * 0.35).rounded() : 0
-          let cx = i % 2 == 0 ? pad + side / 2 + inward : pad + inner - side / 2 - inward
-          place(t, CGRect(x: cx - tw / 2, y: y + CGFloat(i / 2) * (th + gap), width: tw, height: th))
-        }
-        y += max(pair, drop + words) + 34
-      } else {
-        let tw = ((inner - 3 * 16) / 4).rounded(.down)
-        let rh = (tw * 0.6).rounded()
-        // Left to right: the two on the left, then the two on the right.
-        for (n, i) in [0, 2, 3, 1].enumerated() where i < tiles.count {
-          place(tiles[i], CGRect(x: pad + CGFloat(n) * (tw + 16), y: y, width: tw, height: rh))
-        }
-        y += rh + 22
-        y = words(y, gap: 12)
-        y += 34
-      }
-    }
+    var y = arrangeHead(from: 52 + lead, pad: pad, inner: inner) + 34
     // The paragraph keeps its own face and line breaks, scaled so its type
     // reads at 16 points whichever look it came from.
     let size = text.image?.size ?? CGSize(width: 1, height: 1)
@@ -296,6 +231,61 @@ final class TopicPage: UIView {
       lead = want
       arrange()
     }
+  }
+
+  /// Sets out the title, the line under it and the small drawings from `y` down,
+  /// in a column `inner` wide and `pad` in from the left. Returns where they end.
+  private func arrangeHead(from y: CGFloat, pad: CGFloat, inner: CGFloat) -> CGFloat {
+    // Two small drawings either side of the title, the pair stacked from the
+    // top of the page and the title set a little lower, the drawings leaning
+    // in toward it. Each drawing is fitted to the same box by what it draws,
+    // and the box sits in the middle of the room beside the title, so the
+    // four weigh about the same and stand evenly apart.
+    let middle = min(420, (inner * 0.46).rounded())
+    let side = (inner - middle) / 2
+    let tw = min(180, side - 40)
+    guard middle >= 280, tw >= 110 else {
+      // Too narrow for that, the four stand in a row above the title.
+      let tw = ((inner - 3 * 16) / 4).rounded(.down)
+      let th = (tw * 0.6).rounded()
+      // Left to right: the two on the left, then the two on the right.
+      for (n, i) in [0, 2, 3, 1].enumerated() where i < tiles.count {
+        place(tiles[i], CGRect(x: pad + CGFloat(n) * (tw + 16), y: y, width: tw, height: th))
+      }
+      return arrangeWords(from: y + th + 22, center: pad + inner / 2, title: inner, deck: min(inner, 600))
+    }
+    let th = (tw * 0.6).rounded()
+    let gap = (th * 0.45).rounded()
+    let pair = 2 * th + gap
+    // The upper pair rides above the title's first line.
+    let drop = max(0, (pair - TopicPage.kept) / 2 + th * 0.7)
+    let end = arrangeWords(from: y + drop, center: pad + inner / 2, title: middle, deck: middle)
+    for (i, t) in tiles.enumerated() {
+      // The upper pair moves in over the title's corners; the lower pair
+      // keeps to the middle of its side.
+      let inward = i < 2 ? (tw * 0.35).rounded() : 0
+      let cx = i % 2 == 0 ? pad + side / 2 + inward : pad + inner - side / 2 - inward
+      place(t, CGRect(x: cx - tw / 2, y: y + CGFloat(i / 2) * (th + gap), width: tw, height: th))
+    }
+    return max(y + pair, end)
+  }
+
+  /// Sets the title and the line under it, `title` and `deck` wide, centered in
+  /// the room kept for them from `y` down, which doesn't change when they come.
+  /// Returns where that room ends.
+  private func arrangeWords(from y: CGFloat, center: CGFloat, title titleWidth: CGFloat, deck deckWidth: CGFloat) -> CGFloat {
+    let gap: CGFloat = 12
+    func height(_ l: UILabel, _ width: CGFloat) -> CGFloat {
+      l.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    }
+    fitTitle(titleWidth)
+    let titleHeight = height(title, titleWidth)
+    // Counting the line beneath at its full room, so the title stays put when it comes.
+    let top = y + (TopicPage.kept - titleHeight - gap - TopicPage.deckRoom) / 2
+    place(title, CGRect(x: center - titleWidth / 2, y: top, width: titleWidth, height: titleHeight))
+    place(deck, CGRect(x: center - deckWidth / 2, y: top + titleHeight + gap, width: deckWidth, height: height(deck, deckWidth)))
+    placeBones(y, TopicPage.kept, x: center - deckWidth / 2, width: deckWidth)
+    return y + TopicPage.kept
   }
 
   /// Sets out the bars in the room kept for the words, a line of title over

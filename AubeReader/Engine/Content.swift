@@ -48,9 +48,6 @@ final class Content: Decodable, Versions {
   let defaultDifficulty: Int
   let defaultZoom: Int
   let core: Int?
-  /// Its title and authors, where the paper it's set in doesn't give them.
-  let title: String?
-  let authors: [String]?
 
   private static var loaded: [String: Content] = [:]
 

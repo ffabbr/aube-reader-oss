@@ -58,21 +58,19 @@ enum NoteToken {
   }
 
   /// The same marks under block numbers `base` higher.
-  static func shift(_ t: String, by base: Int) -> String {
-    parts(t).map { part in
-      switch part {
-      case let .text(s): return s
-      case let .mark(id): return make(id + base)
-      }
-    }.joined()
+  static func shift(_ t: String, by base: Int) -> String { replaceMarks(in: t) { make($0 + base) } }
+
+  /// `t` with only the marks whose notes `stands` says are there.
+  static func keepMarks(in t: String, where stands: (Int) -> Bool) -> String {
+    replaceMarks(in: t) { stands($0) ? make($0) : nil }
   }
 
-  /// Keeps only the marks whose notes still stand, the rest going back to what was printed, or nothing.
-  static func keep(_ t: String, _ printed: (Int) -> String?) -> String {
+  /// `t` with what `replacement` gives in place of each mark, or nothing.
+  static func replaceMarks(in t: String, with replacement: (Int) -> String?) -> String {
     parts(t).map { part in
       switch part {
       case let .text(s): return s
-      case let .mark(id): return printed(id) ?? ""
+      case let .mark(id): return replacement(id) ?? ""
       }
     }.joined()
   }
@@ -112,12 +110,7 @@ enum NoteToken {
     guard !wanted.isEmpty || new.contains("[^") else { return new }
     guard !new.isEmpty else { return new }
     let known = Set(wanted)
-    var text = tighten(parts(new).map { part in
-      switch part {
-      case let .text(s): return s
-      case let .mark(id): return known.contains(id) ? make(id) : ""
-      }
-    }.joined())
+    var text = tighten(keepMarks(in: new, where: known.contains))
     let have = Set(ids(text))
     var before = ""
     for part in parts(old) {

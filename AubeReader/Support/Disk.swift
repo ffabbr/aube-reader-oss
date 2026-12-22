@@ -7,6 +7,12 @@ enum Disk {
 
   /// Application Support: what the app keeps for itself, out of the user's sight.
   static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+  /// Caches: what can be made again, and which iOS may clear.
+  static let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+
+  /// Files of JSON are written and removed here, one at a time and in order, so
+  /// that whatever was asked for last is what stays.
+  private static let queue = DispatchQueue(label: "aube.disk", qos: .utility)
 
   /// Writes `data` to `file` whole or not at all, making its folder if need
   /// be. False, and logged, if it couldn't.
@@ -23,9 +29,21 @@ enum Disk {
     }
   }
 
-  /// `value` as JSON, written to `file` as `write` does.
-  @discardableResult
-  static func writeJSON<T: Encodable>(_ value: T, to file: URL) -> Bool {
-    write(try? JSONEncoder().encode(value), to: file)
+  /// Writes `value` to `file` as JSON, before returning.
+  static func writeJSON<T: Encodable>(_ value: T, to file: URL) {
+    queue.sync { _ = write(try? JSONEncoder().encode(value), to: file) }
   }
+
+  /// The same, in the background.
+  static func writeJSONLater<T: Encodable>(_ value: T, to file: URL) {
+    queue.async { write(try? JSONEncoder().encode(value), to: file) }
+  }
+
+  /// Removes `file`, once anything still to be written there has been.
+  static func remove(_ file: URL) {
+    queue.sync { try? FileManager.default.removeItem(at: file) }
+  }
+
+  /// Waits for what's being written in the background: the app may be about to be suspended.
+  static func finish() { queue.sync {} }
 }

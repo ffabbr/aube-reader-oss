@@ -81,13 +81,7 @@ import UIKit
     Disk.support.appendingPathComponent("DocumentIcons.json")
   }
 
-  private func remember() {
-    let chosen = chosen
-    let file = Self.file
-    DispatchQueue.global(qos: .utility).async {
-      Disk.writeJSON(chosen, to: file)
-    }
-  }
+  private func remember() { Disk.writeJSONLater(chosen, to: Self.file) }
 
   // ─── Stamping ────────────────────────────────────────────────────────────
 
@@ -171,7 +165,6 @@ import UIKit
   private static func cached(_ svg: String) -> URL {
     let what = "\(width) \(svg)"
     let name = SHA256.hash(data: Data(what.utf8)).map { String(format: "%02x", $0) }.joined()
-    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("DocumentStamps").appendingPathComponent(name + ".png")
+    return Disk.caches.appendingPathComponent("DocumentStamps").appendingPathComponent(name + ".png")
   }
 }

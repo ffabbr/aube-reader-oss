@@ -12,6 +12,8 @@ enum OpenAI {
     var status = 0
     var code: String?
     var param: String?
+
+    static let noKey = Failure(errorDescription: "There’s no OpenAI API key. Enter one in Settings.", status: 401)
   }
 
   /// Posted on the main thread when how the model is reached has changed: a
@@ -145,16 +147,12 @@ enum OpenAI {
   /// from the Decisions API on GPT-6 Luna, which answers at once rather than
   /// writing it out. It takes an API key: the ChatGPT plan doesn't reach it.
   static func decide(_ input: String, _ questions: [(name: String, instructions: String)], timeout: TimeInterval = 8) async throws -> [String: Double] {
-    guard let key else { throw Failure(errorDescription: "There’s no OpenAI API key. Enter one in Settings.") }
-    var request = URLRequest(url: api.appendingPathComponent("decisions"), timeoutInterval: timeout)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
+    guard let key else { throw Failure.noKey }
+    let request = try post("decisions", [
       "model": lunaModel,
       "input": input,
       "questions": questions.map { ["type": "predicate", "name": $0.name, "instructions": $0.instructions] },
-    ] as [String: Any])
+    ], token: key, timeout: timeout)
     let (data, response) = try await URLSession.shared.data(for: request)
     let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     guard response.status == 200, let answers = json?["answers"] as? [[String: Any]] else {
@@ -181,10 +179,10 @@ enum OpenAI {
 
     switch access {
     case .off:
-      throw Failure(errorDescription: "AI is turned off. Choose how to use it in Settings.")
+      throw Failure(errorDescription: "AI is turned off. Choose how to use it in Settings.", status: 401)
 
     case .apiKey:
-      guard let key else { throw Failure(errorDescription: "There’s no OpenAI API key. Enter one in Settings.") }
+      guard let key else { throw Failure.noKey }
       if Store.fastTier { body["service_tier"] = "fast" }
       try await send(body, token: key, timeout: timeout, piece: piece)
 
@@ -195,7 +193,7 @@ enum OpenAI {
       var answering = false
       while true {
         body["model"] = choice.model
-        if let requested = choice.tier.requested { body["service_tier"] = requested } else { body["service_tier"] = nil }
+        body["service_tier"] = choice.tier.requested
         do {
           let token = try await plan.accessToken(renew: renewed)
           try await send(body, token: token, timeout: timeout) {
@@ -213,15 +211,21 @@ enum OpenAI {
     }
   }
 
-  /// Sends `body` to the Responses API and reads its events as they stream in,
-  /// until the response is complete.
-  private static func send(_ body: [String: Any], token: String, timeout: TimeInterval, piece: (String) -> Void) async throws {
-    var request = URLRequest(url: api.appendingPathComponent("responses"), timeoutInterval: timeout)
+  /// A request that posts `body` as JSON to `path`.
+  private static func post(_ path: String, _ body: [String: Any], token: String, timeout: TimeInterval) throws -> URLRequest {
+    var request = URLRequest(url: api.appendingPathComponent(path), timeoutInterval: timeout)
     request.httpMethod = "POST"
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    return request
+  }
+
+  /// Sends `body` to the Responses API and reads its events as they stream in,
+  /// until the response is complete.
+  private static func send(_ body: [String: Any], token: String, timeout: TimeInterval, piece: (String) -> Void) async throws {
+    var request = try post("responses", body, token: token, timeout: timeout)
+    request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
     let (bytes, response) = try await URLSession.shared.bytes(for: request)
     let status = response.status ?? 0
@@ -281,6 +285,12 @@ extension OpenAI.Failure {
   var turnsAwayChoice: Bool {
     guard code?.hasPrefix("subscription_sharing") != true else { return false }
     return param == "model" || param == "service_tier" || code == "model_not_found" || status == 404 || status == 429
+  }
+
+  /// The key or the plan was turned away, or there's none, so asking for
+  /// anything else would come to the same.
+  var deniesAccess: Bool {
+    status == 401 || code == "subscription_sharing_usage_limit_exceeded" || code == "subscription_sharing_invalid_user"
   }
 
   /// Worth asking again: the service was busy or unwell. Not when the plan's

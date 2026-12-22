@@ -128,27 +128,22 @@ final class ImportedBook {
     let measured = paragraphs.filter { Scale.count($0.text) >= Scale.gradedWords }.map { Scale.level(atGrade: Scale.grade(of: $0.text)) }.sorted()
     let usual = measured.isEmpty ? Scale.middle : measured[measured.count / 2]
     let english = doc.language.map { $0.hasPrefix("en") } ?? true
+    // Nothing to rewrite still needs a paragraph to hold the page's place by; it's never shown.
+    let texts = paragraphs.isEmpty ? [""] : paragraphs.map(\.text)
     let source = LiveText.Source(
-      title: doc.title, authors: doc.authors, field: doc.field.isEmpty ? "general reading" : doc.field,
-      // Nothing to rewrite still needs a paragraph to hold the page's place by; it's never shown.
-      paragraphs: paragraphs.isEmpty ? [""] : paragraphs.map(\.text),
-      levels: paragraphs.isEmpty ? [usual] : paragraphs.map { english ? Scale.level(of: $0.text, fallback: usual) : Scale.middle },
-      ladders: paragraphs.isEmpty ? [Scale.ladder(for: 1)] : paragraphs.map { Scale.ladder(for: Scale.count($0.text)) },
-      language: doc.language)
-    text = LiveText(id: doc.id, source: source)
-    text.looks = looks
+      title: doc.title, field: doc.field.isEmpty ? "general reading" : doc.field, paragraphs: texts,
+      levels: texts.map { english ? Scale.level(of: $0, fallback: usual) : Scale.middle },
+      ladders: texts.map { Scale.ladder(for: Scale.count($0)) }, language: doc.language)
+    text = LiveText(id: doc.id, source: source, looks: Self.looks(doc, paragraphs: paragraphs))
   }
 
-  /// A file that has no pages has no original look to keep; a document with nothing to read is all look.
-  var looks: [ReadingStyle] {
+  /// The looks it has. A file that has no pages has no original look to keep; a document with nothing to read is all look.
+  private static func looks(_ doc: ImportedDoc, paragraphs: [DocBlock]) -> [ReadingStyle] {
     if doc.flowing { return [.plain, .paper] }
     return paragraphs.isEmpty && !doc.blocks.contains { $0.role.isPicture } ? [.journal] : ReadingStyle.allCases
   }
 
-  /// What it opens in: the clean page, where there is one.
-  var look: ReadingStyle { looks.contains(.paper) ? .paper : looks[0] }
-
-  /// What the original look is called. The name "Journal" belongs to the other document's dressing.
+  /// What the original look is called. The name "Journal" belongs to the bundled documents' dressing.
   static let originalName = "Magazine"
 
   // ─── How paragraphs are set ──────────────────────────────────────────────
@@ -217,16 +212,16 @@ final class ImportedBook {
   // ─── Plans ───────────────────────────────────────────────────────────────
 
   func plan(_ style: ReadingStyle, _ sheet: Sheet, traits: UITraitCollection) -> [Band] {
-    let press = Press(style: style, sheet: sheet)
+    let press = Press(style: style, sheet: sheet, traits: traits)
     switch style {
-    case .plain: return plain(press, traits: traits)
-    case .paper: return clean(press, traits: traits)
+    case .plain: return [.span(plain(press))]
+    case .paper: return [.span(clean(press))]
     case .journal: return magazine(sheet, traits: traits)
     }
   }
 
   /// Plain: the words, in order, with the headings that find your place in them.
-  private func plain(_ press: Press, traits: UITraitCollection) -> [Band] {
+  private func plain(_ press: Press) -> [Entry] {
     let size = press.size
     let w = press.fullWidth
     var e: [Entry] = []
@@ -239,27 +234,25 @@ final class ImportedBook {
       let start = e.count
       switch b.role {
       case .title:
-        e.append(set(typed(b, press, size: size * 1.25, bold: true, leading: 1.25, traits: traits), press, width: w, below: gap, traits: traits))
+        e.append(set(typed(b, press, size: size * 1.25, bold: true, leading: 1.25), press, width: w, below: gap))
       case .heading:
-        e.append(set(typed(b, press, size: size, bold: true, leading: 1.5, traits: traits), press, width: w, above: gap * 0.7, below: gap * 0.45, traits: traits))
+        e.append(set(typed(b, press, size: size, bold: true, leading: 1.5), press, width: w, above: gap * 0.7, below: gap * 0.45))
       case .paragraph, .list, .quote, .abstract, .note, .minor, .references:
-        e.append(set(typed(b, press, size: size, leading: 1.6, traits: traits), press, width: w, above: gap * 0.3, below: gap * 0.7, traits: traits))
+        e.append(set(typed(b, press, size: size, leading: 1.6), press, width: w, above: gap * 0.3, below: gap * 0.7))
       case .equation:
         // A displayed formula is part of the argument: the sentence before it often stops in the middle for it.
-        if let picture = picture(b, press: press, traits: traits) { e.append(picture) }
+        if let picture = picture(b, press: press) { e.append(picture) }
       default:
         break
       }
       tag(e[start...], with: b)
     }
-    return [.span(e)]
+    return e
   }
 
-  /// Paper: every part of the document, figures and all, in the app's own clean type.
-  private func clean(_ press: Press, traits: UITraitCollection) -> [Band] { [.span(clean(press, traits: traits, only: nil))] }
-
-  /// The entries of the clean look, for all the blocks or just `only`.
-  private func clean(_ press: Press, traits: UITraitCollection, only: Set<Int>?) -> [Entry] {
+  /// Paper: every part of the document, figures and all, in the app's own clean
+  /// type; or just the blocks `only`.
+  private func clean(_ press: Press, only: Set<Int>? = nil) -> [Entry] {
     let size = press.size
     let w = press.fullWidth
     var e: [Entry] = []
@@ -267,14 +260,14 @@ final class ImportedBook {
     let bylines = doc.blocks.filter { $0.role == .byline && (only?.contains($0.id) ?? true) }.map(\.text).joined(separator: "\n")
     var bylined = false
     func byline() -> Entry {
-      set(typed(bylines, math: false, press, size: size * 0.8, color: Palette.quiet, leading: 1.45, traits: traits), press, width: w, below: size * 1.4, traits: traits)
+      set(typed(bylines, math: false, press, size: size * 0.8, color: Palette.quiet, leading: 1.45), press, width: w, below: size * 1.4)
     }
     for b in doc.blocks {
       if let only, !only.contains(b.id) { continue }
       if b.role == .heading, b.text.lowercased().hasPrefix("abstract") { abstractLabelled = true }
       if b.role == .abstract, !abstractLabelled {
         abstractLabelled = true
-        e.append(press.textBlock(press.rich("ABSTRACT", size: size * 0.62, color: Palette.muted, bold: true, tracking: 1.4), width: w, above: size * 0.4, below: size * 0.45))
+        e.append(press.text(press.rich("ABSTRACT", size: size * 0.62, color: Palette.muted, bold: true, tracking: 1.4), width: w, above: size * 0.4, below: size * 0.45))
       }
       if let i = paragraphOf[b.id] {
         e.append(.para(i))
@@ -283,7 +276,7 @@ final class ImportedBook {
       let start = e.count
       switch b.role {
       case .title:
-        e.append(set(typed(b, press, size: size * 1.7, bold: true, leading: 1.18, traits: traits), press, width: w, below: size * 0.8, traits: traits))
+        e.append(set(typed(b, press, size: size * 1.7, bold: true, leading: 1.18), press, width: w, below: size * 0.8))
         if !bylined, !bylines.isEmpty {
           bylined = true
           e.append(byline())
@@ -297,20 +290,20 @@ final class ImportedBook {
       case .heading:
         let big = b.level <= 2
         let s = big ? size * 1.2 : size * 1.02
-        e.append(set(typed(b, press, size: s, bold: true, leading: 1.3, traits: traits), press, width: w, above: big ? size * 2 : size * 1.4, below: size * 0.55, traits: traits))
+        e.append(set(typed(b, press, size: s, bold: true, leading: 1.3), press, width: w, above: big ? size * 2 : size * 1.4, below: size * 0.55))
       case .paragraph, .list, .quote, .abstract:
-        e.append(set(typed(b, press, size: size, leading: 1.6, traits: traits), press, width: w, above: size * 0.25, below: size * 0.9, traits: traits))
+        e.append(set(typed(b, press, size: size, leading: 1.6), press, width: w, above: size * 0.25, below: size * 0.9))
       case .note, .minor:
-        e.append(set(typed(b, press, size: size * 0.72, color: Palette.quiet, leading: 1.45, traits: traits), press, width: w, above: size * 0.2, below: size * 0.7, traits: traits))
+        e.append(set(typed(b, press, size: size * 0.72, color: Palette.quiet, leading: 1.45), press, width: w, above: size * 0.2, below: size * 0.7))
       case .references:
-        e.append(press.textBlock(press.rich(escaped(NoteToken.strip(b.text)), size: size * 0.72, color: Palette.quiet, leading: 1.35), width: w, below: size * 0.4))
+        e.append(press.text(typed(NoteToken.strip(b.text), math: false, press, size: size * 0.72, color: Palette.quiet, leading: 1.35), width: w, below: size * 0.4))
       case .caption:
         // One that isn't shown under a picture stands by itself.
         if !hasPicture(b) {
-          e.append(set(typed(b, press, size: size * 0.75, color: Palette.quiet, leading: 1.45, traits: traits), press, width: w, above: size * 0.4, below: size, traits: traits))
+          e.append(set(typed(b, press, size: size * 0.75, color: Palette.quiet, leading: 1.45), press, width: w, above: size * 0.4, below: size))
         }
       case .figure, .table, .equation, .code:
-        if let picture = picture(b, press: press, traits: traits) { e.append(picture) }
+        if let picture = picture(b, press: press) { e.append(picture) }
       case .furniture, .footnote:
         // A footnote is only ever opened from its mark.
         break
@@ -338,9 +331,9 @@ final class ImportedBook {
   }
 
   /// A run of text set as a block, with what's marked in it ready to be tapped.
-  private func set(_ s: NSAttributedString, _ press: Press, width w: CGFloat, above: CGFloat = 0, below: CGFloat = 0, traits: UITraitCollection) -> Entry {
-    let entry = press.textBlock(s, width: w, above: above, below: below)
-    if case let .block(block) = entry { block.show(markRects(s, width: w, origin: CGPoint(x: 0, y: above)), traits: traits) }
+  private func set(_ s: NSAttributedString, _ press: Press, width w: CGFloat, above: CGFloat = 0, below: CGFloat = 0) -> Entry {
+    let entry = press.text(s, width: w, above: above, below: below)
+    if case let .block(block) = entry { block.show(Press.markRects(s, width: w, origin: CGPoint(x: 0, y: above)), traits: press.traits) }
     return entry
   }
 
@@ -386,7 +379,7 @@ final class ImportedBook {
 
   /// A figure, table, equation or listing, cut from the page it's on and set to
   /// the column, with its caption in the app's own type.
-  private func picture(_ b: DocBlock, press: Press, traits: UITraitCollection) -> Entry? {
+  private func picture(_ b: DocBlock, press: Press) -> Entry? {
     guard let atlas, let piece = b.pieces.first, piece.ink.width > 1, piece.ink.height > 1 else { return nil }
     let size = press.size
     let w = press.fullWidth
@@ -398,11 +391,12 @@ final class ImportedBook {
     if b.role == .figure { scale = min(w / piece.ink.width, max(scale, natural * 0.9)) }
     let box = cropBox(b, piece)
     let shown = CGSize(width: (box.width * scale).rounded(), height: (box.height * scale).rounded())
+    let traits = press.traits
     let dpr = max(traits.displayScale, 1)
     let key = PageAtlas.Key(page: piece.page, pixels: min(Int(shown.width * dpr), Self.sharpest), dark: traits.userInterfaceStyle == .dark, crop: box)
     let caption = captions[b.id]
     var label: NSAttributedString?
-    if let caption { label = typed(caption, press, size: size * 0.75, color: Palette.quiet, leading: 1.45, traits: traits) }
+    if let caption { label = typed(caption, press, size: size * 0.75, color: Palette.quiet, leading: 1.45) }
     let inset = w * 0.04
     let capH = label.map { textHeight($0, w - 2 * inset) } ?? 0
     let tiny = b.role == .equation
@@ -416,7 +410,7 @@ final class ImportedBook {
       guard let label else { return }
       drawText(label, CGRect(x: inset, y: capY, width: w - 2 * inset, height: capH))
     }
-    var marks = label.map { markRects($0, width: w - 2 * inset, origin: CGPoint(x: inset, y: capY)) } ?? []
+    var marks = label.map { Press.markRects($0, width: w - 2 * inset, origin: CGPoint(x: inset, y: capY)) } ?? []
     // A mark printed on the picture itself, as on a table of authors.
     let inPicture = CGPoint(x: x, y: above + (captionFirst ? capH + gap : 0))
     for m in printed[piece.page] ?? [] where box.contains(CGPoint(x: m.box.midX, y: m.box.midY)) {
@@ -431,19 +425,19 @@ final class ImportedBook {
   /// Something in a proof of the clean look: a block already set, or a paragraph to set.
   enum ProofEntry {
     case block(Block, id: Int?)
-    case text(id: Int, String, ink: UIColor)
+    case text(id: Int, String)
   }
 
   /// The blocks `only`, as the clean look would set them, each with the number it goes by.
   func proofEntries(sheet: Sheet, traits: UITraitCollection, only: Set<Int>) -> [ProofEntry] {
-    let press = Press(style: .paper, sheet: sheet)
+    let press = Press(style: .paper, sheet: sheet, traits: traits)
     var out: [ProofEntry] = []
     for b in doc.blocks where only.contains(b.id) {
       if paragraphOf[b.id] != nil {
-        out.append(.text(id: b.id, b.text, ink: .black))
+        out.append(.text(id: b.id, b.text))
         continue
       }
-      for entry in clean(press, traits: traits, only: [b.id]) {
+      for entry in clean(press, only: [b.id]) {
         if case let .block(block) = entry { out.append(.block(block, id: b.id)) }
       }
     }
@@ -452,17 +446,12 @@ final class ImportedBook {
 
   /// A block's text in `press`'s type, its formulas, if it has any, set among the
   /// words. It's only drawn once, so they're pictures, in the look's ink.
-  private func typed(_ b: DocBlock, _ press: Press, size: CGFloat, color: UIColor = Palette.ink, bold: Bool = false, leading: CGFloat? = nil, traits: UITraitCollection) -> NSAttributedString {
-    typed(b.text, math: b.math, press, size: size, color: color, bold: bold, leading: leading, traits: traits)
+  private func typed(_ b: DocBlock, _ press: Press, size: CGFloat, color: UIColor = Palette.ink, bold: Bool = false, leading: CGFloat? = nil) -> NSAttributedString {
+    typed(b.text, math: b.math, press, size: size, color: color, bold: bold, leading: leading)
   }
 
-  private func typed(_ text: String, math: Bool, _ press: Press, size: CGFloat, color: UIColor = Palette.ink, bold: Bool = false, leading: CGFloat? = nil, traits: UITraitCollection) -> NSAttributedString {
-    press.typed(text, math: math, literal: true, labels: noteLabels, size: size, color: color, bold: bold, leading: leading, traits: traits)
-  }
-
-  /// Where the marks in `s` come out, set `width` wide with its top left at `origin`.
-  private func markRects(_ s: NSAttributedString, width: CGFloat, origin: CGPoint) -> [TapMark] {
-    Press.markRects(s, width: width, origin: origin)
+  private func typed(_ text: String, math: Bool, _ press: Press, size: CGFloat, color: UIColor = Palette.ink, bold: Bool = false, leading: CGFloat? = nil) -> NSAttributedString {
+    press.typed(text, math: math, literal: true, labels: noteLabels, size: size, color: color, bold: bold, leading: leading)
   }
 
   /// What a note says, set to be read over the page when its mark is tapped.
@@ -473,17 +462,14 @@ final class ImportedBook {
     if b.role != .footnote, let first = text.split(separator: " ").first, MarkLabel.normal(String(first)) == b.mark {
       text = String(text.dropFirst(first.count)).trimmingCharacters(in: .whitespaces)
     }
-    return typed(text, math: b.math, Press(style: .paper, sheet: .notes), size: NoteTip.textSize, leading: NoteTip.leading, traits: traits)
+    return typed(text, math: b.math, Press(style: .paper, sheet: .notes, traits: traits), size: NoteTip.textSize, leading: NoteTip.leading)
   }
 
   /// What a note says, for VoiceOver.
   func spokenNote(_ id: Int) -> String? { notes[id].map { NoteToken.strip($0.text).replacingOccurrences(of: "$", with: "") } }
 
-  /// The pages of the original each paragraph starts on.
+  /// The page of the original paragraph `i` starts on.
   func page(ofParagraph i: Int) -> Int { paragraphs[safe: i]?.pieces.first?.page ?? 0 }
-
-  /// Text as found holds asterisks and underscores that mean only themselves.
-  private func escaped(_ t: String) -> String { Press.escaped(t) }
 
   // ─── The original page ───────────────────────────────────────────────────
 

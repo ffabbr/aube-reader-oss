@@ -51,6 +51,7 @@ AubeReader/
   Import/     PDF and text import
   Support/    small helpers shared across the app
   Resources/  bundled documents
+AubeReaderTests/  unit tests
 graphics/     animated drawings (see graphics/README.md)
 tools/levels/ writes and checks the bundled documents' versions (Python 3)
 ```

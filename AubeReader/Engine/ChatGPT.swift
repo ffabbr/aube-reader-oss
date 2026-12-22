@@ -1,7 +1,6 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
-import Network
 import Security
 import os
 
@@ -30,7 +29,7 @@ final class ChatGPT: @unchecked Sendable {
   }
 
   /// The service tiers asked for, fastest first. `standard` asks for none.
-  enum Tier: String, CaseIterable {
+  enum Tier: String {
     case ultrafast, fast, standard
 
     var requested: String? { self == .standard ? nil : rawValue }

@@ -36,7 +36,7 @@ final class SettingsViewController: UITableViewController {
   /// The dialog in its navigation controller, presented as a form sheet.
   static func sheet() -> UINavigationController {
     let nav = UINavigationController(rootViewController: SettingsViewController())
-    Parchment.dress(nav.navigationBar, script: false)
+    Parchment.dress(nav.navigationBar)
     nav.modalPresentationStyle = .formSheet
     nav.sheetPresentationController?.preferredCornerRadius = 28
     return nav

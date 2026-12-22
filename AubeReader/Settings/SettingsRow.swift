@@ -5,7 +5,7 @@ extension UITableView {
   /// on the library's paper.
   func dressForSettings() {
     backgroundColor = Parchment.paper
-    backgroundView = PaperBackdrop(strength: 0.5)
+    backgroundView = PaperBackdrop()
     separatorStyle = .none
     rowHeight = SettingsRow.height
     sectionHeaderHeight = UITableView.automaticDimension

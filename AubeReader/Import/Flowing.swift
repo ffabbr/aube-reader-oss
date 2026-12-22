@@ -12,18 +12,17 @@ enum Flowing {
     guard lines.contains(where: { !$0.text.isEmpty }) else {
       throw DocumentReader.Trouble.unreadable("This file has no text in it.")
     }
-    var blocks: [DocBlock] = []
     let nothing = BlockPiece(page: 0, tile: .zero, ink: .zero)
     // A note written as Markdown writes them, "[^name]: what it says", wherever it stands.
     var named: [String: Int] = [:]
     var notes: [DocBlock] = []
     for (text, _) in lines {
       for (name, says) in noteDefinitions(text) where named[name] == nil && !says.isEmpty {
-        named[name] = blocks.count + notes.count
-        notes.append(DocBlock(id: named[name]!, role: .footnote, text: says, pieces: [nothing], mark: String(notes.count + 1)))
+        named[name] = notes.count
+        notes.append(DocBlock(id: notes.count, role: .footnote, text: says, pieces: [nothing], mark: String(notes.count + 1)))
       }
     }
-    blocks = notes
+    var blocks = notes
     for (text, heading) in lines where !text.isEmpty && noteDefinitions(text).isEmpty {
       let role: BlockRole = heading > 0 ? .heading : text.split(separator: " ").count < 6 ? .minor : .paragraph
       blocks.append(DocBlock(id: blocks.count, role: role, level: heading, text: NoteToken.settleNamed(text, named), pieces: [nothing]))
@@ -65,7 +64,7 @@ enum Flowing {
       text = latin
     }
     return paragraphs(text).map { p in
-      // A Markdown heading says so; otherwise a short first line with no period may well be one.
+      // A Markdown heading says so.
       var level = 0
       var body = Substring(p)
       while body.first == "#", level < 4 {

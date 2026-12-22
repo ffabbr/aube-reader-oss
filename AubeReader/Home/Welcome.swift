@@ -33,7 +33,7 @@ final class WelcomeViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = Parchment.paper
-    let backdrop = PaperBackdrop(strength: 0.5)
+    let backdrop = PaperBackdrop()
     backdrop.frame = view.bounds
     backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(backdrop)

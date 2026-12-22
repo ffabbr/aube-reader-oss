@@ -54,9 +54,9 @@ enum DocumentReader {
   }
 
   /// A page with no text that can be used, but with something on it: a scan, or text in a font that doesn't say what its letters are.
-  static func needsEyes(_ r: RawPage) -> Bool {
+  private static func needsEyes(_ r: RawPage) -> Bool {
     if r.garbled { return true }
-    if r.scanned { return r.runs.flatMap(\.words).filter { !$0.hidden }.count < 8 && r.runs.isEmpty }
+    if r.scanned { return r.runs.isEmpty }
     let words = r.runs.reduce(0) { $0 + $1.words.count }
     return words < 3 && (r.shows > 3 || !r.marks.isEmpty)
   }

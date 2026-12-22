@@ -25,7 +25,6 @@ final class BookView: UIView {
   /// What's being done to it on its way in, tucked across the foot of the cover.
   let slip = StatusSlip()
   private var spec: BookSpec?
-  private var faces: BookArt.TopicFace?
   private var shineOffset: CGFloat = 0
   private var isMetal = false
   private(set) var coverImage: UIImage?
@@ -65,9 +64,8 @@ final class BookView: UIView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  func dress(_ spec: BookSpec, faces: BookArt.TopicFace, current: Bool) {
+  func dress(_ spec: BookSpec, faces: BookArt.Faces, current: Bool) {
     self.spec = spec
-    self.faces = faces
     coverImage = faces.cover
     coverFace.contents = faces.cover.cgImage
     spineFace.contents = faces.spine.cgImage
@@ -171,11 +169,7 @@ final class BookView: UIView {
 
   /// Tilted under a finger, as under a pointer.
   func press(_ pressed: Bool) {
-    if pressed {
-      body.spring(transform: Self.tilted, damping: 15, stiffness: 240)
-    } else {
-      body.spring(transform: resting, damping: 15, stiffness: 240)
-    }
+    body.spring(transform: pressed ? Self.tilted : resting, damping: 15, stiffness: 240)
   }
 
   /// With a pointer over it, it stands at a small fixed tilt, wherever on it the pointer is.

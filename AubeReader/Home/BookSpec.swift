@@ -6,7 +6,7 @@ struct BookSpec {
   /// How tall a book is for its width, before each is made a little different.
   static let aspect: CGFloat = 1.42
 
-  enum Design: Int, CaseIterable { case gilt, label, plate, paperback, parcel }
+  enum Design: Int { case gilt, label, plate, paperback, parcel }
   enum Foil {
     case gold, silver, copper
     case ink(UInt32)

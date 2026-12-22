@@ -300,7 +300,7 @@ enum DocEditor {
 
   /// Keeps marks and notes answering each other, whatever corrections did to
   /// either: a footnote nothing leads to is small print again, so it can still
-  /// be read, and a mark whose note has gone is what was printed, or nothing.
+  /// be read, and a mark whose note has gone goes too.
   static func tidyNotes(_ doc: inout ImportedDoc) {
     var labels: [Int: String] = [:]
     for b in doc.blocks where b.mark != nil && (b.role != .furniture) { labels[b.id] = b.mark }
@@ -309,12 +309,7 @@ enum DocEditor {
       let ids = NoteToken.ids(doc.blocks[i].text)
       guard !ids.isEmpty else { continue }
       if ids.contains(where: { labels[$0] == nil }) {
-        doc.blocks[i].text = NoteToken.parts(doc.blocks[i].text).map { part in
-          switch part {
-          case let .text(s): return s
-          case let .mark(id): return labels[id] != nil ? NoteToken.make(id) : ""
-          }
-        }.joined()
+        doc.blocks[i].text = NoteToken.keepMarks(in: doc.blocks[i].text) { labels[$0] != nil }
       }
       led.formUnion(ids.filter { labels[$0] != nil })
     }

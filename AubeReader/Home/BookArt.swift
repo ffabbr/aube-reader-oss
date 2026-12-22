@@ -4,7 +4,7 @@ import UIKit
 /// a book's cover, then the foil alone, so that a highlight can run over it.
 @MainActor
 enum BookArt {
-  struct TopicFace {
+  struct Faces {
     let cover: UIImage
     /// Where there's foil, as alpha; nil where nothing on the cover is metal.
     let foil: UIImage?
@@ -14,8 +14,8 @@ enum BookArt {
   }
 
   private final class Box {
-    let faces: TopicFace
-    init(_ f: TopicFace) { faces = f }
+    let faces: Faces
+    init(_ f: Faces) { faces = f }
   }
   private static let cache: NSCache<NSString, Box> = {
     let c = NSCache<NSString, Box>()
@@ -23,8 +23,8 @@ enum BookArt {
     return c
   }()
 
-  static func faces(_ spec: BookSpec, stamp: UIImage?, status: ImportEntry.Stage? = nil) -> TopicFace {
-    let parcelState = spec.design == .parcel ? "\(status?.rawValue ?? "")" : ""
+  static func faces(_ spec: BookSpec, stamp: UIImage?, status: ImportEntry.Stage? = nil) -> Faces {
+    let parcelState = spec.design == .parcel ? status?.rawValue ?? "" : ""
     let key = "\(spec.key)|\(stamp != nil)|\(parcelState)" as NSString
     if let box = cache.object(forKey: key) { return box.faces }
     let faces = make(spec, stamp: stamp, status: status)
@@ -55,7 +55,7 @@ enum BookArt {
     ctx.drawLinearGradient(g, start: from, end: to, options: extend ? [.drawsBeforeStartLocation, .drawsAfterEndLocation] : [])
   }
 
-  private static func make(_ spec: BookSpec, stamp: UIImage?, status: ImportEntry.Stage?) -> TopicFace {
+  private static func make(_ spec: BookSpec, stamp: UIImage?, status: ImportEntry.Stage?) -> Faces {
     magnifying = spec.magnified
     defer { magnifying = 1 }
     let size = spec.size
@@ -82,7 +82,7 @@ enum BookArt {
         finish(ctx, r, spec)
       }
     }
-    return TopicFace(
+    return Faces(
       cover: cover,
       foil: spec.foil.stops == nil ? nil : mask,
       spine: spine(spec),

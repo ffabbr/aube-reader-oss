@@ -164,20 +164,14 @@ final class Imports {
     books[id] = nil
     entries.removeAll { $0.id == id }
     progress[id] = nil
-    try? FileManager.default.removeItem(at: Self.folder(id))
-    try? FileManager.default.removeItem(at: LiveText.file(for: id))
+    Disk.remove(Self.folder(id))
+    Disk.remove(LiveText.file(for: id))
     Store.forgetReading(id)
     save()
     onChange?()
   }
 
-  private func save() {
-    let list = entries
-    let file = Self.indexFile
-    DispatchQueue.global(qos: .utility).async {
-      Disk.writeJSON(list, to: file)
-    }
-  }
+  private func save() { Disk.writeJSONLater(entries, to: Self.indexFile) }
 
   private func update(_ id: String, _ change: (inout ImportEntry) -> Void) {
     guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
@@ -208,9 +202,10 @@ final class Imports {
   }
 
   /// Keeps `doc` as what's been made of its document, and lets the desk know.
-  func store(_ doc: ImportedDoc) {
-    let file = Self.docFile(doc.id)
-    Disk.writeJSON(doc, to: file)
+  private func store(_ doc: ImportedDoc) {
+    // A check can still be handing over its last corrections when its document is deleted.
+    guard entry(doc.id) != nil else { return }
+    Disk.writeJSON(doc, to: Self.docFile(doc.id))
     books[doc.id] = nil
     update(doc.id) {
       $0.title = doc.title
@@ -224,8 +219,9 @@ final class Imports {
   // ─── The work ────────────────────────────────────────────────────────────
 
   private func pump() {
-    guard worker == nil, let next = entries.first(where: { $0.stage == .queued }) else {
-      endBackground()
+    guard worker == nil else { return }
+    guard let next = entries.first(where: { $0.stage == .queued }) else {
+      if checking.isEmpty { endBackground() }
       return
     }
     beginBackground()
@@ -295,14 +291,16 @@ final class Imports {
     }
   }
 
-  /// A document being brought in keeps going for the moments iOS allows after the app leaves the screen.
+  /// A document being brought in keeps going for the moments iOS allows after
+  /// the app leaves the screen. When those are up the task has to end, whatever
+  /// is still underway, or iOS ends the app; the work goes on when it's back.
   private func beginBackground() {
     guard backgroundTask == .invalid else { return }
     backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Importing") { [weak self] in self?.endBackground() }
   }
 
   private func endBackground() {
-    guard backgroundTask != .invalid, worker == nil, checking.isEmpty else { return }
+    guard backgroundTask != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid
   }

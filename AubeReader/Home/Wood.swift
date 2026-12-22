@@ -23,8 +23,6 @@ struct Stain {
 
   var average: UIColor { UIColor(red: CGFloat(mid.x), green: CGFloat(mid.y), blue: CGFloat(mid.z), alpha: 1) }
 
-  /// Oak gone honey-colored, by day.
-  static let oak = Stain((104, 66, 34), (158, 110, 64), (208, 164, 112))
   /// Walnut, by lamplight.
   static let walnut = Stain((30, 18, 11), (78, 50, 31), (132, 92, 60))
 }

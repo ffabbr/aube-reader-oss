@@ -21,6 +21,8 @@ targets:
         buildPhase: resources
       - path: graphics/index.json
         buildPhase: resources
+    scheme:
+      testTargets: [AubeReaderTests]
     # Bundle identifier and signing team come from here (see Config.xcconfig).
     configFiles:
       Debug: Config.xcconfig
@@ -57,3 +59,14 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  AubeReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AubeReaderTests]
+    dependencies:
+      - target: AubeReader
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "2"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: aubereader-oss.tests

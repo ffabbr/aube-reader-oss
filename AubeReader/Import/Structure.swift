@@ -488,10 +488,8 @@ enum Structure {
     // A capital can carry on too, if the line before ran to the column's edge.
     let width = tail.block.ink.width
     let ranToEdge = end.rect.maxX > tail.block.ink.maxX - width * 0.06
-    return (ranToEdge && !end.text.hasSuffix(",")) ? !Structure.opensItem(start.text) : true
+    return (ranToEdge && !end.text.hasSuffix(",")) ? !PageAnalyzer.opensItem(start.text) : true
   }
-
-  private static func opensItem(_ t: String) -> Bool { PageAnalyzer.opensItem(t) }
 
   // ─── Style ───────────────────────────────────────────────────────────────
 

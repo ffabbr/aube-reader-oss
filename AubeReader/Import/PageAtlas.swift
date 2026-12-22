@@ -127,7 +127,7 @@ final class PageAtlas: @unchecked Sendable {
   }
 
   /// Lets go of every picture kept, when memory runs short.
-  func forget() {
+  private func forget() {
     cache = [:]
     recent = []
     bytes = 0
