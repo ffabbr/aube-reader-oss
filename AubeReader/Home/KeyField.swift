@@ -46,6 +46,8 @@ final class KeyField: UIView, UITextFieldDelegate {
 
     var config = UIButton.Configuration.capsule("Save", fill: Parchment.ink, ink: Parchment.paper, size: 17)
     config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22)
+    // Room between the spinner, while the key is checked, and the word.
+    config.imagePadding = 10
     save.configuration = config
     // The button keeps its width; a long key scrolls inside the field instead.
     save.setContentHuggingPriority(.required, for: .horizontal)

@@ -363,27 +363,14 @@ final class ReaderView: UIView {
 
   private func refreshMenu() { styleButton.menu = UIMenu(children: styleMenu()) }
 
-  /// The looks to choose from; for a text written as it's read, what writes it.
+  /// The looks to choose from.
   private func styleMenu() -> [UIMenuElement] {
     let looks = edition.texts.looks.map { s in
       UIAction(title: edition.name(s), image: UIImage(systemName: s.symbol), state: s == style ? .on : .off) { [weak self] _ in
         self?.setStyle(s)
       }
     }
-    if let live = edition.texts as? LiveText { return importedMenu(looks, live) }
     return [UIMenu(options: .displayInline, children: looks)]
-  }
-
-  /// An imported document's looks, and what writes its versions.
-  private func importedMenu(_ looks: [UIAction], _ live: LiveText) -> [UIMenuElement] {
-    let forget = UIAction(
-      title: "Forget Rewritten Versions", subtitle: "Each is written again when next wanted",
-      image: UIImage(systemName: "arrow.counterclockwise"), attributes: .destructive
-    ) { _ in live.forget() }
-    return [
-      UIMenu(options: .displayInline, children: looks),
-      UIMenu(title: "Rewritten by \(OpenAI.model) as you read", options: .displayInline, children: [forget]),
-    ]
   }
 
   /// Plain, then paper, then journal, then plain again: whichever of them the text has.

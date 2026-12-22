@@ -24,16 +24,38 @@ struct Drawing: Decodable {
 }
 
 extension Drawing {
-  /// The drawings for which the answer to `question` about `input` is yes,
-  /// likeliest first, as the model picks them from the whole list; none if it
-  /// can't be asked.
+  /// The drawings likeliest to answer yes to `question` about `input`, best
+  /// first; none if the model can't be asked. On an API key, the Decisions API
+  /// weighs every drawing; on the ChatGPT plan, which can't reach it, GPT-6
+  /// Luna picks the four that fit best.
   static func ranked(for input: String, asking question: String) async -> [Drawing] {
     guard OpenAI.available, !all.isEmpty else { return [] }
-    let list = all.map { "\($0.id): \($0.title). \($0.description) (\($0.tags.joined(separator: ", ")))" }.joined(separator: "\n")
+    return OpenAI.access == .apiKey ? await decided(input, question) : await picked(input, question)
+  }
+
+  /// What the model is told of a drawing.
+  private var summary: String { "\(title). \(description) (\(tags.joined(separator: ", ")))" }
+
+  /// One question per drawing rather than one over all of them: a single
+  /// choice piles its probability on one winner, and leaves nothing to tell
+  /// the runners-up apart. Tried twice.
+  private static func decided(_ input: String, _ question: String) async -> [Drawing] {
+    let questions = all.map { (name: $0.id, instructions: "\(question) Drawing: \($0.summary)") }
+    for _ in 0..<2 {
+      guard let odds = try? await OpenAI.decide(input, questions) else { continue }
+      return all.filter { odds[$0.id] != nil }.sorted { odds[$0.id]! > odds[$1.id]! }
+    }
+    return []
+  }
+
+  /// The four that fit best, from the whole list at once, at GPT-6 Luna's fast tier.
+  private static func picked(_ input: String, _ question: String) async -> [Drawing] {
+    let count = TopicWriter.count
     let brief = """
-      You choose drawings from a list. Ask of each drawing: \(question) Give the ids of up to eight \
-      drawings for which the answer is yes, the most fitting first, and none if no drawing fits.
+      You choose drawings from a list. Ask of each drawing: \(question) Give the ids of the \(count) drawings \
+      likeliest to be a yes, the most fitting first. They needn't fit perfectly: always give \(count).
       """
+    let list = all.map { "\($0.id): \($0.summary)" }.joined(separator: "\n")
     let schema: [String: Any] = [
       "type": "object",
       "properties": ["ids": ["type": "array", "items": ["type": "string", "enum": all.map(\.id)]]],
@@ -42,7 +64,8 @@ extension Drawing {
     ]
     guard
       let data = try? await OpenAI.answer(
-        system: brief, [.text("Input:\n\(input)\n\nDrawings:\n\(list)")], schemaName: "drawings", schema: schema, timeout: 30, tries: 2),
+        system: brief, [.text("Input:\n\(input)\n\nDrawings:\n\(list)")], schemaName: "drawings", schema: schema, timeout: 30, tries: 2,
+        onPlan: ChatGPT.Choice(model: OpenAI.lunaModel, tier: .fast)),
       let ids = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["ids"] as? [String]
     else { return [] }
     var seen = Set<String>()

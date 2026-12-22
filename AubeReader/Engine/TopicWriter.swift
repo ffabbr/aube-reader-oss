@@ -30,7 +30,7 @@ final class TopicWriter {
     drawings = (kept?.drawings ?? []).compactMap { id in Drawing.all.first { $0.id == id } }
     wordsSettled = title != nil && deck != nil
     if !wordsSettled { Task { @MainActor in await self.write() } }
-    if drawings.isEmpty { Task { @MainActor in await self.choose() } }
+    if drawings.count < Self.count { Task { @MainActor in await self.choose() } }
   }
 
   // ─── The words ───────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ final class TopicWriter {
 
   /// Keeps the most likely to illustrate the passage.
   @MainActor private func choose() async {
-    let ranked = await Drawing.ranked(for: passage, asking: "Would this small drawing, set beside the passage, directly illustrate something the passage is about?")
+    let ranked = await Drawing.ranked(for: passage, asking: "Does this small drawing show something the passage is about, or something from its subject, so that it would sit well beside it?")
     guard !ranked.isEmpty else { return }
     drawings = Array(ranked.prefix(Self.count))
     onChange?()

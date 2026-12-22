@@ -112,9 +112,11 @@ enum OpenAI {
 
   /// Asks about pictures and words, and hands back the answer whole, as JSON
   /// in the shape of `schema`. Tried up to `tries` times while the service is
-  /// busy or the connection fails, waiting longer each time.
+  /// busy or the connection fails, waiting longer each time. `onPlan`, on the
+  /// ChatGPT plan, is the model and tier to use rather than `ChatGPT.ladder`.
   static func answer(
-    system: String, _ parts: [Part], schemaName: String, schema: [String: Any], effort: String = "low", timeout: TimeInterval = 120, tries: Int = 3
+    system: String, _ parts: [Part], schemaName: String, schema: [String: Any], effort: String = "low", timeout: TimeInterval = 120, tries: Int = 3,
+    onPlan: ChatGPT.Choice? = nil
   ) async throws -> Data {
     let body: [String: Any] = [
       "instructions": system,
@@ -127,7 +129,7 @@ enum OpenAI {
       if attempt > 0 { try await Task.sleep(for: .seconds(pow(2, Double(attempt)) * 1.5)) }
       do {
         var answer = ""
-        try await respond(body, timeout: timeout) { answer += $0 }
+        try await respond(body, timeout: timeout, onPlan: onPlan) { answer += $0 }
         guard !answer.isEmpty else { throw Failure(errorDescription: "The model gave no answer.") }
         return Data(answer.utf8)
       } catch let f as Failure where f.isTransient {
@@ -139,13 +141,39 @@ enum OpenAI {
     throw last
   }
 
+  /// How likely each yes-or-no question is to be true of `input`, by name,
+  /// from the Decisions API on GPT-6 Luna, which answers at once rather than
+  /// writing it out. It takes an API key: the ChatGPT plan doesn't reach it.
+  static func decide(_ input: String, _ questions: [(name: String, instructions: String)], timeout: TimeInterval = 8) async throws -> [String: Double] {
+    guard let key else { throw Failure(errorDescription: "There’s no OpenAI API key. Enter one in Settings.") }
+    var request = URLRequest(url: api.appendingPathComponent("decisions"), timeoutInterval: timeout)
+    request.httpMethod = "POST"
+    request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "model": lunaModel,
+      "input": input,
+      "questions": questions.map { ["type": "predicate", "name": $0.name, "instructions": $0.instructions] },
+    ] as [String: Any])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    guard response.status == 200, let answers = json?["answers"] as? [[String: Any]] else {
+      throw failure(json?["error"] as? [String: Any], status: response.status ?? 0)
+    }
+    return answers.reduce(into: [:]) { odds, a in
+      if let name = a["name"] as? String, let p = a["probability"] as? Double { odds[name] = p }
+    }
+  }
+
   // ─── The request ─────────────────────────────────────────────────────────
 
   /// Makes one request, and hands each piece of the answer to `piece` as it
   /// comes. On the ChatGPT plan it goes down `ChatGPT.ladder` while a model
   /// or its tier is turned away, and renews an access token that's turned
-  /// away once.
-  private static func respond(_ request: [String: Any], timeout: TimeInterval, piece: (String) -> Void) async throws {
+  /// away once. `onPlan` is used as it is, with nothing to step down to.
+  private static func respond(
+    _ request: [String: Any], timeout: TimeInterval, onPlan fixed: ChatGPT.Choice? = nil, piece: (String) -> Void
+  ) async throws {
     var body = request
     body["model"] = model
     body["stream"] = true
@@ -162,7 +190,7 @@ enum OpenAI {
 
     case .chatGPT:
       let plan = ChatGPT.shared
-      var choice = plan.choice
+      var choice = fixed ?? plan.choice
       var renewed = false
       var answering = false
       while true {
@@ -176,7 +204,7 @@ enum OpenAI {
           }
           return
         } catch let f as Failure where !answering && f.turnsAwayChoice {
-          guard let next = plan.stepDown(from: choice) else { throw f }
+          guard fixed == nil, let next = plan.stepDown(from: choice) else { throw f }
           choice = next
         } catch let f as Failure where !answering && !renewed && f.status == 401 {
           renewed = true

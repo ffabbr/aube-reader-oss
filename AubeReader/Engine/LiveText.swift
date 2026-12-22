@@ -111,15 +111,6 @@ final class LiveText: Versions {
     save()
   }
 
-  /// Forgets every version written, so each is written afresh when next wanted.
-  func forget() {
-    for key in Set(written.keys).union(writing.keys) { revisions[key, default: 0] += 1 }
-    written = [:]
-    writing = [:]
-    onChange?(nil)
-    save()
-  }
-
   private func changed(_ key: Key) {
     revisions[key, default: 0] += 1
     onChange?(key)
